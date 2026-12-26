@@ -7,300 +7,283 @@
 #include <vector>
 #include <random>
 
-struct UnitDef { const char* name; const char* rarity; Color color; float damage, range, cooldown; int cost; };
+struct UnitDef { const char* name; const char* rarity; Color color; float damage,range,cooldown; int cost; Color hair,skin,outfit,accent; };
 static const UnitDef units[] = {
- {"Yuji","COMMON",{220,105,95,255},18,145,0.75f,80},
- {"Ichigo","RARE",{245,145,55,255},34,175,0.85f,130},
- {"Denji","EPIC",{220,65,65,255},58,155,0.65f,180},
- {"Tanjiro","EPIC",{70,165,220,255},48,205,1.0f,180},
- {"Gojo","LEGENDARY",{115,125,245,255},105,245,1.15f,260},
- {"Urahara","MYTHIC",{185,105,220,255},145,285,1.25f,340}
+ {"Yuji","COMMON",{220,105,95,255},18,145,.75f,80,{83,48,42,255},{244,195,163,255},{190,48,59,255},{245,208,142,255}},
+ {"Ichigo","RARE",{245,145,55,255},34,175,.85f,130,{238,126,43,255},{247,205,177,255},{48,47,63,255},{225,225,236,255}},
+ {"Denji","EPIC",{220,65,65,255},58,155,.65f,180,{235,218,190,255},{247,207,178,255},{171,42,52,255},{235,75,65,255}},
+ {"Tanjiro","EPIC",{70,165,220,255},48,205,1.0f,180,{42,39,38,255},{244,202,172,255},{38,91,139,255},{42,157,157,255}},
+ {"Gojo","LEGENDARY",{115,125,245,255},105,245,1.15f,260,{232,232,245,255},{248,218,198,255},{40,48,91,255},{130,157,255,255}},
+ {"Urahara","MYTHIC",{185,105,220,255},145,285,1.25f,340,{218,185,133,255},{239,194,158,255},{48,112,89,255},{221,196,129,255}}
 };
 struct Enemy { Vector2 p; float hp,maxHp,speed; int reward; bool boss; int waypoint=1; };
 struct Tower { Vector2 p; int unit,level; float timer; };
-enum Screen { MENU, PLAY, SUMMON, COLLECTION };
+struct Shot { Vector2 p,target; float damage,speed; Color color; };
+enum Screen { MENU, PLAY, SUMMON, BACKPACK };
 static std::vector<Enemy> enemies;
 static std::vector<Tower> towers;
+static std::vector<Shot> shots;
 static std::vector<int> collection;
 static std::mt19937 rng{std::random_device{}()};
-static int gold=500,wave=0,kills=0,selected=0;
-static float spawnTimer=0, waveDelay=0, gameTime=0;
+static int gold=500,wave=0,kills=0,selected=0,selectedTower=-1,lastSummon=-1,baseHp=20;
+static int waveMade=0,waveTotal=0;
+static float spawnTimer=0,gameTime=0,revealTimer=0;
 static Screen screen=MENU;
 static bool waveActive=false;
 static const int W=1280,H=720;
 static const Vector2 base={1080,350};
 static const Vector2 route[]={{-15,350},{180,350},{180,190},{420,190},{420,500},{680,500},{680,350},{1080,350}};
 static float dist(Vector2 a,Vector2 b){return Vector2Distance(a,b);}
+static bool Owns(int id){return std::find(collection.begin(),collection.end(),id)!=collection.end();}
 static void Save(){
- std::ofstream f("save.dat"); if(!f)return;
- f<<gold<<" "<<wave<<" "<<kills<<"\n";
- for(int n:collection)f<<n<<" "; f<<"\n";
+ std::ofstream f("save.dat");if(!f)return;
+ f<<"ATD2 2\n"<<gold<<" "<<wave<<" "<<kills<<" "<<baseHp<<"\n";
+ for(int n:collection)f<<n<<" ";f<<"\n";
 }
 static void Load(){
- std::ifstream f("save.dat"); if(!f)return;
- f>>gold>>wave>>kills; int n; while(f>>n)if(n>=0&&n<6)collection.push_back(n);
+ std::ifstream f("save.dat");if(!f){collection={0};return;}
+ std::string magic;int version=0;f>>magic>>version;
+ if(magic=="ATD2"){f>>gold>>wave>>kills>>baseHp;int n;while(f>>n)if(n>=0&&n<6&&collection.size()<500)collection.push_back(n);}
+ else {f.clear();f.seekg(0);f>>gold>>wave>>kills;int n;while(f>>n)if(n>=0&&n<6&&collection.size()<500)collection.push_back(n);}
+ gold=std::max(0,gold);baseHp=std::clamp(baseHp,0,20);
  if(collection.empty())collection.push_back(0);
 }
 static int Roll(){
- std::uniform_int_distribution<int>d(1,1000); int r=d(rng);
- if(r<=5)return 5; if(r<=45)return 4; if(r<=200)return 3;
- if(r<=420)return 2; if(r<=700)return 1; return 0;
+ std::uniform_int_distribution<int>d(1,1000);int r=d(rng);
+ if(r<=5)return 5;if(r<=45)return 4;if(r<=200)return 3;if(r<=420)return 2;if(r<=700)return 1;return 0;
 }
 static void Text(const char*s,int x,int y,int size,Color c){DrawText(s,x,y,size,c);}
-static void Button(Rectangle r,const char*label,bool hot=false){
- DrawRectangleRounded(r,0.18f,8,hot?Color{90,65,145,255}:Color{38,43,65,255});
- DrawRectangleRoundedLines(r,0.18f,8,Color{125,135,180,255});
- int tw=MeasureText(label,22); Text(label,(int)(r.x+r.width/2-tw/2),(int)(r.y+r.height/2-11),22,RAYWHITE);
+static void Panel(Rectangle r,Color c){DrawRectangleRounded(r,.12f,8,c);DrawRectangleRoundedLines(r,.12f,8,Color{103,119,164,255});}
+static void Button(Rectangle r,const char*label,bool hot=false,bool disabled=false){
+ Color c=disabled?Color{42,43,55,255}:(hot?Color{91,64,151,255}:Color{38,45,68,255});
+ DrawRectangleRounded(r,.16f,8,c);DrawRectangleRoundedLines(r,.16f,8,Color{133,147,193,255});
+ int size=20,tw=MeasureText(label,size);Text(label,(int)(r.x+r.width/2-tw/2),(int)(r.y+r.height/2-size/2),size,disabled?GRAY:RAYWHITE);
 }
 static bool Click(Rectangle r){return IsMouseButtonPressed(MOUSE_BUTTON_LEFT)&&CheckCollisionPointRec(GetMousePosition(),r);}
-static void DrawTree(int x,int y,float scale){
- DrawEllipse(x,y+17*scale,17*scale,7*scale,Color{8,12,16,75});
- DrawRectangle((int)(x-3*scale),(int)(y-1*scale),(int)(6*scale),(int)(18*scale),Color{88,61,45,255});
- DrawCircle(x,y-8*scale,(int)(15*scale),Color{25,75,65,255});
- DrawCircle(x-8*scale,y-13*scale,(int)(9*scale),Color{35,102,76,255});
- DrawCircle(x+8*scale,y-12*scale,(int)(10*scale),Color{44,116,79,255});
- DrawCircle(x-4*scale,y-18*scale,(int)(5*scale),Color{83,145,91,255});
+static void DrawTree(int x,int y,float s){
+ DrawEllipse(x,y+15*s,18*s,7*s,Color{8,12,16,85});DrawRectangle((int)(x-3*s),(int)(y-1*s),(int)(6*s),(int)(17*s),Color{88,61,45,255});
+ DrawCircle(x,y-8*s,(int)(15*s),Color{25,75,65,255});DrawCircle(x-8*s,y-13*s,(int)(9*s),Color{35,102,76,255});
+ DrawCircle(x+8*s,y-12*s,(int)(10*s),Color{44,116,79,255});DrawCircle(x-4*s,y-18*s,(int)(5*s),Color{83,145,91,255});
 }
 static void Background(){
  ClearBackground(Color{22,36,43,255});
  for(int y=0;y<H;y+=48)for(int x=0;x<W;x+=48){
-  Color tile=((x/48+y/48)%2)?Color{34,59,54,255}:Color{39,66,57,255};
-  DrawRectangle(x,y,47,47,tile);
-  for(int k=0;k<3;k++){
-   int sx=x+5+((x*13+y*7+k*17)%38),sy=y+5+((x*3+y*11+k*19)%38);
-   DrawCircle(sx,sy,1,Color{67,94,68,130});
-  }
+  DrawRectangle(x,y,47,47,((x/48+y/48)%2)?Color{34,59,54,255}:Color{39,66,57,255});
+  for(int k=0;k<3;k++)DrawCircle(x+5+((x*13+y*7+k*17)%38),y+5+((x*3+y*11+k*19)%38),1,Color{67,94,68,130});
  }
- // decorative shrubs and trees frame the battlefield
- DrawTree(80,90,1.0f);DrawTree(290,90,0.8f);DrawTree(550,85,0.9f);
- DrawTree(840,95,0.85f);DrawTree(1190,110,1.0f);
- DrawTree(90,610,0.9f);DrawTree(310,620,0.75f);DrawTree(560,625,0.9f);
- DrawTree(850,615,0.8f);DrawTree(1190,610,1.0f);
- // winding road with soft shadow, stone edges and center dashes
- Vector2 pts[]={{0,350},{180,350},{180,190},{420,190},{420,500},{680,500},{680,350},{1080,350}};
- for(int i=0;i<7;i++){
-  DrawLineEx(pts[i],pts[i+1],76,Color{17,25,28,100});
-  DrawLineEx(pts[i],pts[i+1],68,Color{75,67,62,255});
-  DrawLineEx(pts[i],pts[i+1],60,Color{111,91,73,255});
-  DrawLineEx(pts[i],pts[i+1],2,Color{157,133,103,180});
- }
- for(int i=0;i<7;i++){
-  float len=Vector2Distance(pts[i],pts[i+1]);int marks=(int)(len/36);
-  for(int j=1;j<marks;j++){
-   Vector2 p=Vector2Lerp(pts[i],pts[i+1],(float)j/marks);
-   DrawCircleV(p,2,Color{190,163,126,150});
-  }
- }
+ DrawTree(80,90,1);DrawTree(290,90,.8f);DrawTree(550,85,.9f);DrawTree(840,95,.85f);DrawTree(1190,110,1);
+ DrawTree(90,610,.9f);DrawTree(310,620,.75f);DrawTree(560,625,.9f);DrawTree(850,615,.8f);DrawTree(1190,610,1);
+ for(int i=0;i<7;i++){DrawLineEx(route[i],route[i+1],76,Color{17,25,28,110});DrawLineEx(route[i],route[i+1],68,Color{75,67,62,255});DrawLineEx(route[i],route[i+1],60,Color{111,91,73,255});DrawLineEx(route[i],route[i+1],2,Color{157,133,103,180});}
  DrawCircleV(base,58,Color{35,43,66,255});DrawCircleLines((int)base.x,(int)base.y,58,Color{183,197,231,255});
- DrawCircleV(base,45,Color{71,93,145,255});DrawCircleV(base,34,Color{119,157,225,255});
- DrawCircleLines((int)base.x,(int)base.y,26,Color{220,231,255,255});
- DrawCircleV(base,17,Color{211,226,255,255});
- DrawText("BASE",1051,344,18,WHITE);
+ DrawCircleV(base,45,Color{71,93,145,255});DrawCircleV(base,34,Color{119,157,225,255});DrawCircleLines((int)base.x,(int)base.y,26,Color{220,231,255,255});
+ DrawCircleV(base,17,Color{211,226,255,255});Text("BASE",1051,344,18,WHITE);
+}
+static void DrawAnimeCharacter(Vector2 at,int id,int level,bool attacking=false){
+ const UnitDef&u=units[id];float bob=std::sin(gameTime*3.4f+at.x*.04f)*2;
+ Vector2 p={at.x,at.y+bob};Color dark={28,25,39,255};
+ DrawEllipse((int)p.x,(int)(p.y+21),22,8,Color{8,12,18,110});
+ DrawCircleLines((int)p.x,(int)p.y,(int)(27+(level-1)*2),Fade(u.color,.5f));
+ // legs, boots and coat silhouette
+ DrawLineEx({p.x-7,p.y+8},{p.x-10,p.y+19},6,dark);DrawLineEx({p.x+7,p.y+8},{p.x+10,p.y+19},6,dark);
+ DrawEllipse((int)(p.x-11),(int)(p.y+20),7,3,Color{16,18,28,255});DrawEllipse((int)(p.x+11),(int)(p.y+20),7,3,Color{16,18,28,255});
+ DrawTriangle({p.x-16,p.y-8},{p.x+16,p.y-8},{p.x+13,p.y+14},u.outfit);
+ DrawTriangle({p.x-16,p.y-8},{p.x+13,p.y+14},{p.x-13,p.y+14},u.outfit);
+ DrawLineEx({p.x-13,p.y-6},{p.x-19,p.y+8},7,u.outfit);DrawLineEx({p.x+13,p.y-6},{p.x+19,p.y+8},7,u.outfit);
+ DrawLineEx({p.x-9,p.y+1},{p.x+9,p.y+1},3,u.accent);DrawLineEx({p.x,p.y-5},{p.x,p.y+12},2,u.accent);
+ // neck, face, ears, eyes and mouth
+ DrawRectangle((int)p.x-4,(int)p.y-17,8,9,u.skin);DrawCircleV({p.x-10,p.y-22},3,u.skin);DrawCircleV({p.x+10,p.y-22},3,u.skin);
+ DrawEllipse((int)p.x,(int)p.y-23,10,12,u.skin);
+ DrawLineEx({p.x-5,p.y-24},{p.x-2,p.y-24},2,dark);DrawLineEx({p.x+2,p.y-24},{p.x+5,p.y-24},2,dark);
+ DrawLineEx({p.x-3,p.y-15},{p.x+3,p.y-15},1,Color{135,65,65,255});
+ // hair silhouette, fringe and signature styling
+ DrawCircleV({p.x,p.y-31},11,u.hair);
+ DrawTriangle({p.x-11,p.y-30},{p.x-9,p.y-43},{p.x-2,p.y-30},u.hair);
+ DrawTriangle({p.x-4,p.y-31},{p.x+1,p.y-45},{p.x+5,p.y-29},u.hair);
+ DrawTriangle({p.x+3,p.y-31},{p.x+13,p.y-40},{p.x+10,p.y-25},u.hair);
+ if(id==0){DrawTriangle({p.x-7,p.y-34},{p.x-15,p.y-30},{p.x-6,p.y-25},u.hair);}
+ if(id==1){DrawTriangle({p.x+5,p.y-35},{p.x+17,p.y-30},{p.x+8,p.y-23},u.hair);DrawTriangle({p.x-4,p.y-34},{p.x-13,p.y-39},{p.x-8,p.y-24},u.hair);}
+ if(id==2){DrawTriangle({p.x-9,p.y-31},{p.x-17,p.y-40},{p.x-6,p.y-26},u.hair);DrawTriangle({p.x+8,p.y-30},{p.x+18,p.y-39},{p.x+9,p.y-23},u.hair);}
+ if(id==3){DrawLineEx({p.x-10,p.y-24},{p.x-16,p.y-11},3,u.hair);DrawTriangle({p.x+1,p.y-35},{p.x+9,p.y-44},{p.x+8,p.y-29},u.hair);}
+ if(id==4){DrawRectangle((int)p.x-11,(int)p.y-32,22,6,Color{22,25,45,255});DrawCircleV({p.x,p.y-22},11,Fade(u.hair,.3f));}
+ if(id==5){DrawLineEx({p.x-11,p.y-23},{p.x-17,p.y-8},3,u.hair);DrawLineEx({p.x+11,p.y-23},{p.x+17,p.y-8},3,u.hair);DrawRectangle((int)p.x-12,(int)p.y-36,24,4,Color{222,198,151,255});}
+ // signature weapon per character
+ if(id==0||id==1||id==3||id==5){
+  DrawLineEx({p.x+14,p.y+5},{p.x+25,p.y-17},4,Color{83,57,43,255});
+  DrawLineEx({p.x+20,p.y-12},{p.x+32,p.y-36},3,u.accent);
+  DrawLineEx({p.x+22,p.y-13},{p.x+34,p.y-35},1,WHITE);
+ }else{
+  DrawLineEx({p.x+14,p.y+5},{p.x+24,p.y-14},6,Color{45,38,42,255});
+  DrawLineEx({p.x+23,p.y-14},{p.x+32,p.y-31},4,u.accent);
+  if(id==2){DrawCircleV({p.x+31,p.y-30},5,Color{235,65,55,255});DrawLineEx({p.x+27,p.y-27},{p.x+35,p.y-35},2,dark);}
+  if(id==4){DrawCircleLines((int)p.x,(int)p.y-23,13,Fade(u.color,.7f));}
+ }
+ DrawCircleV({p.x-15,p.y-5},3,u.accent);
+ if(attacking)DrawCircleLines((int)p.x,(int)p.y,34,Fade(WHITE,.7f));
 }
 static void DrawEnemy(const Enemy&e){
- float bob=std::sin(gameTime*7.0f+e.p.x*0.03f)*2.5f;
- Vector2 p={e.p.x,e.p.y+bob};
- float s=e.boss?1.55f:1.0f;
+ float bob=std::sin(gameTime*7+e.p.x*.03f)*2.5f;Vector2 p={e.p.x,e.p.y+bob};float s=e.boss?1.5f:1;
  DrawEllipse((int)p.x,(int)(p.y+13*s),23*s,8*s,Color{8,12,18,95});
- if(e.boss){
-  DrawCircleV({p.x,p.y-2},25,Color{62,25,48,255});
-  DrawCircleV({p.x,p.y-5},19,Color{155,48,72,255});
-  DrawTriangle({p.x-17,p.y-19},{p.x-27,p.y-39},{p.x-7,p.y-24},Color{205,115,75,255});
-  DrawTriangle({p.x+17,p.y-19},{p.x+27,p.y-39},{p.x+7,p.y-24},Color{205,115,75,255});
-  DrawRectangleRounded({p.x-13,p.y-11,26,17},0.25f,5,Color{72,30,46,255});
-  DrawCircleV({p.x-7,p.y-3},4,Color{255,220,120,255});DrawCircleV({p.x+7,p.y-3},4,Color{255,220,120,255});
-  DrawLineEx({p.x-10,p.y+9},{p.x+10,p.y+9},3,Color{35,15,28,255});
- }else{
-  DrawCircleV({p.x,p.y+2},15,Color{65,35,48,255});
-  DrawCircleV({p.x,p.y-2},12,Color{174,72,82,255});
-  DrawTriangle({p.x-9,p.y-9},{p.x-13,p.y-22},{p.x-2,p.y-12},Color{190,115,85,255});
-  DrawTriangle({p.x+9,p.y-9},{p.x+13,p.y-22},{p.x+2,p.y-12},Color{190,115,85,255});
-  DrawCircleV({p.x-4,p.y-3},2.4f,Color{255,225,145,255});DrawCircleV({p.x+4,p.y-3},2.4f,Color{255,225,145,255});
-  DrawLineEx({p.x-5,p.y+7},{p.x+5,p.y+7},2,Color{55,20,30,255});
- }
- float bw=e.boss?58:38, by=p.y-(e.boss?51:31);
- DrawRectangleRounded({p.x-bw/2-2,by-2,bw+4,8},0.5f,5,Color{12,14,22,220});
- DrawRectangleRounded({p.x-bw/2,by,bw,4},0.5f,5,Color{65,35,42,255});
- DrawRectangleRounded({p.x-bw/2,by,bw*std::clamp(e.hp/e.maxHp,0.0f,1.0f),4},0.5f,5,e.boss?Color{255,95,115,255}:Color{105,230,135,255});
+ DrawCircleV({p.x,p.y},15*s,Color{67,29,47,255});DrawCircleV({p.x,p.y-3*s},12*s,e.boss?Color{165,42,77,255}:Color{174,72,82,255});
+ DrawTriangle({p.x-9*s,p.y-9*s},{p.x-14*s,p.y-24*s},{p.x-2*s,p.y-12*s},Color{205,115,85,255});
+ DrawTriangle({p.x+9*s,p.y-9*s},{p.x+14*s,p.y-24*s},{p.x+2*s,p.y-12*s},Color{205,115,85,255});
+ DrawCircleV({p.x-4*s,p.y-4*s},2.4f,Color{255,225,145,255});DrawCircleV({p.x+4*s,p.y-4*s},2.4f,Color{255,225,145,255});
+ float bw=e.boss?58:38,by=p.y-(e.boss?48:31);DrawRectangleRounded({p.x-bw/2-2,by-2,bw+4,8},.5f,5,Color{12,14,22,220});
+ DrawRectangleRounded({p.x-bw/2,by,bw,4},.5f,5,Color{65,35,42,255});
+ DrawRectangleRounded({p.x-bw/2,by,bw*std::clamp(e.hp/e.maxHp,0.f,1.f),4},.5f,5,e.boss?Color{255,95,115,255}:Color{105,230,135,255});
 }
-static void DrawAnimeCharacter(Vector2 at,int id,int level){
- const UnitDef&u=units[id];
- float bob=std::sin(gameTime*3.4f+at.x*0.04f)*2.0f;
- Vector2 p={at.x,at.y+bob};
- Color skin={246,205,177,255}, dark={30,27,42,255};
- Color hair=dark, coat=u.color, trim={245,220,165,255};
- if(id==0){hair={65,42,38,255};coat={205,65,67,255};}
- if(id==1){hair={238,132,48,255};coat={48,49,65,255};}
- if(id==2){hair={242,215,190,255};coat={190,48,52,255};}
- if(id==3){hair={48,45,43,255};coat={40,105,166,255};}
- if(id==4){hair={38,42,72,255};coat={48,55,104,255};skin={250,218,195,255};}
- if(id==5){hair={220,190,135,255};coat={48,112,92,255};}
- DrawEllipse((int)p.x,(int)(p.y+17),22,8,Color{8,12,18,105});
- float aura=25.0f+(level-1)*2.0f;
- DrawCircleLines((int)p.x,(int)p.y,(int)aura,Fade(u.color,0.48f));
- DrawCircleLines((int)p.x,(int)p.y,(int)(aura+3),Fade(u.color,0.20f));
- // feet and legs
- DrawLineEx({p.x-6,p.y+9},{p.x-9,p.y+17},5,dark);
- DrawLineEx({p.x+6,p.y+9},{p.x+9,p.y+17},5,dark);
- DrawEllipse((int)(p.x-10),(int)(p.y+18),6,3,Color{28,27,39,255});
- DrawEllipse((int)(p.x+10),(int)(p.y+18),6,3,Color{28,27,39,255});
- // coat silhouette, shoulders and scarf
- DrawTriangle({p.x-14,p.y-7},{p.x+14,p.y-7},{p.x+12,p.y+13},coat);
- DrawTriangle({p.x-14,p.y-7},{p.x+12,p.y+13},{p.x-12,p.y+13},coat);
- DrawLineEx({p.x-12,p.y-6},{p.x-17,p.y+7},6,coat);
- DrawLineEx({p.x+12,p.y-6},{p.x+17,p.y+7},6,coat);
- DrawLineEx({p.x-8,p.y+2},{p.x+8,p.y+2},2,trim);
- DrawLineEx({p.x,p.y-5},{p.x,p.y+11},2,trim);
- // neck and face
- DrawRectangle((int)p.x-4,(int)p.y-13,8,8,skin);
- DrawEllipse((int)p.x,(int)p.y-19,10,12,skin);
- DrawCircleV({p.x-4,p.y-19},1.6f,dark);DrawCircleV({p.x+4,p.y-19},1.6f,dark);
- DrawLineEx({p.x-3,p.y-13},{p.x+3,p.y-13},1.2f,Color{130,65,65,255});
- // hair caps and signature locks
- DrawCircleV({p.x,p.y-26},10,hair);
- DrawTriangle({p.x-10,p.y-25},{p.x-8,p.y-36},{p.x-1,p.y-26},hair);
- DrawTriangle({p.x-3,p.y-27},{p.x+2,p.y-38},{p.x+5,p.y-25},hair);
- DrawTriangle({p.x+3,p.y-27},{p.x+11,p.y-34},{p.x+9,p.y-22},hair);
- if(id==1||id==2){DrawTriangle({p.x+5,p.y-31},{p.x+15,p.y-28},{p.x+8,p.y-19},hair);}
- if(id==4){DrawRectangle((int)p.x-10,(int)p.y-27,20,5,Color{22,25,45,255});}
- if(id==5){DrawLineEx({p.x-11,p.y-18},{p.x-17,p.y-6},3,hair);DrawLineEx({p.x+11,p.y-18},{p.x+17,p.y-6},3,hair);}
- // weapon silhouette varies by character
- if(id==0||id==1||id==3||id==5){
-  DrawLineEx({p.x+13,p.y+3},{p.x+24,p.y-17},4,Color{75,53,43,255});
-  DrawLineEx({p.x+19,p.y-13},{p.x+31,p.y-34},3,trim);
-  DrawLineEx({p.x+21,p.y-12},{p.x+33,p.y-33},1,WHITE);
- }else{
-  DrawLineEx({p.x+13,p.y+4},{p.x+25,p.y-16},5,Color{45,38,42,255});
-  DrawLineEx({p.x+24,p.y-16},{p.x+32,p.y-30},3,Color{235,85,82,255});
- }
- if(level>1)DrawCircleLines((int)p.x,(int)p.y,29,Fade(GOLD,0.6f));
- DrawCircleV({p.x-15,p.y-5},3,trim);
-}
-static void DrawTower(const Tower&t){
+static void DrawTower(const Tower&t,bool selectedTowerFlag=false){
  DrawAnimeCharacter(t.p,t.unit,t.level);
- DrawCircleLines((int)t.p.x,(int)t.p.y,31,Fade(units[t.unit].color,0.8f));
- DrawRectangleRounded({t.p.x-12,t.p.y+24,24,16},0.3f,4,Color{15,19,30,230});
- DrawText(TextFormat("Lv.%d",t.level),(int)t.p.x-11,(int)t.p.y+27,10,GOLD);
+ if(selectedTowerFlag)DrawCircleLines((int)t.p.x,(int)t.p.y,39,WHITE);
+ DrawRectangleRounded({t.p.x-14,t.p.y+27,28,16},.3f,4,Color{15,19,30,235});
+ DrawText(TextFormat("Lv.%d",t.level),(int)t.p.x-12,(int)t.p.y+30,11,GOLD);
 }
 static void StartWave(){
- if(waveActive||!enemies.empty())return;
- wave++; waveActive=true; spawnTimer=0; waveDelay=0;
+ if(waveActive||!enemies.empty()||baseHp<=0)return;
+ wave++;waveActive=true;waveMade=0;waveTotal=std::min(8+wave*2,36);spawnTimer=0;
 }
 static void Update(float dt){
- gameTime+=dt;
- if(screen!=PLAY)return;
+ gameTime+=dt;if(revealTimer>0)revealTimer-=dt;if(screen!=PLAY)return;
  if(IsKeyPressed(KEY_SPACE))StartWave();
- if(IsKeyPressed(KEY_ONE))selected=0;if(IsKeyPressed(KEY_TWO))selected=1;
- if(IsKeyPressed(KEY_THREE))selected=2;if(IsKeyPressed(KEY_FOUR))selected=3;
- if(IsKeyPressed(KEY_FIVE))selected=4;if(IsKeyPressed(KEY_SIX))selected=5;
+ if(IsKeyPressed(KEY_ONE))selected=0;if(IsKeyPressed(KEY_TWO))selected=1;if(IsKeyPressed(KEY_THREE))selected=2;
+ if(IsKeyPressed(KEY_FOUR))selected=3;if(IsKeyPressed(KEY_FIVE))selected=4;if(IsKeyPressed(KEY_SIX))selected=5;
+ if(IsKeyPressed(KEY_B))screen=BACKPACK;
  if(IsMouseButtonPressed(MOUSE_BUTTON_LEFT)){
   Vector2 m=GetMousePosition();
-  for(auto&t:towers)if(dist(t.p,m)<25){t.level=std::min(5,t.level+1);break;}
-  if(m.x<1000&&m.x>30&&m.y>30&&m.y<670){
-   bool lane=false; Vector2 p[]={{0,350},{180,350},{180,190},{420,190},{420,500},{680,500},{680,350},{1080,350}};
-   for(int i=0;i<7;i++)if(CheckCollisionPointLine(m,p[i],p[i+1],35))lane=true;
-   bool occupied=false;for(auto&t:towers)if(dist(t.p,m)<48)occupied=true;
-   if(!lane&&!occupied&&!collection.empty()){
-    int id=collection[std::clamp(selected,0,(int)collection.size()-1)];
-    if(gold>=units[id].cost){gold-=units[id].cost;towers.push_back({m,id,1,0});}
+  if(Click({1018,570,235,42})){screen=BACKPACK;return;}
+  bool hitTower=false;
+  for(int i=0;i<(int)towers.size();i++)if(dist(towers[i].p,m)<31){selectedTower=i;hitTower=true;break;}
+  if(!hitTower)selectedTower=-1;
+  if(!hitTower&&m.x<990&&m.x>30&&m.y>60&&m.y<650){
+   bool lane=false;for(int i=0;i<7;i++)if(CheckCollisionPointLine(m,route[i],route[i+1],37))lane=true;
+   bool occupied=false;for(auto&t:towers)if(dist(t.p,m)<52)occupied=true;
+   if(!lane&&!occupied&&Owns(selected)&&gold>=units[selected].cost){
+    gold-=units[selected].cost;towers.push_back({m,selected,1,0});selectedTower=(int)towers.size()-1;Save();
    }
+  }
+ }
+ if(selectedTower>=0&&selectedTower<(int)towers.size()){
+  if(IsKeyPressed(KEY_U)){
+   Tower&t=towers[selectedTower];int cost=90*t.level;
+   if(t.level<5&&gold>=cost){gold-=cost;t.level++;Save();}
+  }
+  if(IsKeyPressed(KEY_DELETE)){
+   gold+=units[towers[selectedTower].unit].cost/2;towers.erase(towers.begin()+selectedTower);selectedTower=-1;Save();
   }
  }
  if(waveActive){
   spawnTimer-=dt;
-  int total=std::min(8+wave*2,36);
-  int spawned=0; // count alive + already spawned this wave
-  static int made=0;
-  if(spawnTimer<=0 && made<total){
-   bool boss=(wave%5==0&&made==total-1);
+  if(spawnTimer<=0&&waveMade<waveTotal){
+   bool boss=(wave%5==0&&waveMade==waveTotal-1);
    float hp=(boss?650:65)+wave*(boss?85:12);
-   enemies.push_back({{-15,350},hp,hp,boss?38.0f:48.0f, boss?180:18,boss});
-   made++;spawnTimer= boss?2.0f:0.72f;
+   enemies.push_back({route[0],hp,hp,boss?38.f:48.f,boss?180:18,boss,1});
+   waveMade++;spawnTimer=boss?2.f:.72f;
   }
-  if(made>=total&&enemies.empty()){waveActive=false;made=0;gold+=80+wave*12;Save();}
  }
  for(auto&e:enemies){
-  Vector2 target=route[std::clamp(e.waypoint,1,7)];
-  Vector2 d=Vector2Subtract(target,e.p);float len=Vector2Length(d);
-  if(len<=e.speed*dt+1.5f){
-   e.p=target;
-   if(e.waypoint<7)e.waypoint++;
-   else e.hp=0; // enemy reached the base
-  }else if(len>0.01f)e.p=Vector2Add(e.p,Vector2Scale(d,(e.speed*dt)/len));
+  Vector2 target=route[std::clamp(e.waypoint,1,7)],d=Vector2Subtract(target,e.p);float len=Vector2Length(d);
+  if(len<=e.speed*dt+1.5f){e.p=target;if(e.waypoint<7)e.waypoint++;else{e.hp=0;baseHp=std::max(0,baseHp-1);}}
+  else if(len>.01f)e.p=Vector2Add(e.p,Vector2Scale(d,e.speed*dt/len));
  }
- enemies.erase(std::remove_if(enemies.begin(),enemies.end(),[](Enemy&e){
-  if(e.hp<=0){if(e.p.x>1030){return true;}gold+=e.reward;kills++;return true;}return false;
- }),enemies.end());
+ enemies.erase(std::remove_if(enemies.begin(),enemies.end(),[](Enemy&e){if(e.hp<=0){if(e.p.x<1030){gold+=e.reward;kills++;}return true;}return false;}),enemies.end());
  for(auto&t:towers){
-  t.timer-=dt;if(t.timer>0)continue;
-  const auto&u=units[t.unit];float range=u.range+(t.level-1)*18;
-  Enemy*target=nullptr;float best=range;
-  for(auto&e:enemies){float d=dist(t.p,e.p);if(d<best){best=d;target=&e;}}
-  if(target){target->hp-=u.damage*(1+(t.level-1)*0.45f);t.timer=u.cooldown*std::pow(0.92f,t.level-1);
-   DrawCircleV(target->p,3,YELLOW);
-  }
+  t.timer-=dt;if(t.timer>0)continue;const auto&u=units[t.unit];float range=u.range+(t.level-1)*18;
+  Enemy*target=nullptr;float best=range;for(auto&e:enemies){float d=dist(t.p,e.p);if(d<best){best=d;target=&e;}}
+  if(target){shots.push_back({t.p,target->p,u.damage*(1+(t.level-1)*.45f),430.f,u.color});t.timer=u.cooldown*std::pow(.92f,t.level-1);}
  }
+ for(auto&s:shots){
+  Vector2 d=Vector2Subtract(s.target,s.p);float len=Vector2Length(d);
+  if(len<12){for(auto&e:enemies)if(dist(e.p,s.target)<25){e.hp-=s.damage;break;}s.speed=0;}
+  else s.p=Vector2Add(s.p,Vector2Scale(d,std::min(1.f,s.speed*dt/len)));
+ }
+ shots.erase(std::remove_if(shots.begin(),shots.end(),[](Shot&s){return s.speed<=0;}),shots.end());
+ if(waveActive&&waveMade>=waveTotal&&enemies.empty()&&spawnTimer<=0){waveActive=false;gold+=80+wave*12;Save();}
 }
 static void DrawGame(){
- Background();
- for(auto&e:enemies)DrawEnemy(e);
- for(auto&t:towers)DrawTower(t);
- DrawRectangle(0,0,W,58,Color{10,13,24,235});
- Text(TextFormat("GOLD  %d",gold),22,18,24,GOLD);
- Text(TextFormat("WAVE  %d",wave),220,18,24,WHITE);
- Text(TextFormat("KILLS  %d",kills),390,18,24,WHITE);
- Text("SPACE: start wave  |  1-6: choose unit  |  click empty ground: place  |  click unit: upgrade",22,675,17,Color{220,225,235,255});
- DrawRectangle(1010,70,250,205,Color{12,16,30,225});
- Text("UNIT SELECT",1030,88,20,WHITE);
- for(int i=0;i<6;i++){DrawCircle(1045,127+i*24,8,units[i].color);Text(TextFormat("%d  %s  (%d)",i+1,units[i].name,units[i].cost),1062,117+i*24,17,i==selected?GOLD:LIGHTGRAY);}
- DrawRectangle(1010,300,250,58,Color{12,16,30,225});
- Text(waveActive?"WAVE IN PROGRESS":"PRESS SPACE FOR WAVE",1024,320,17,WHITE);
+ Background();for(auto&e:enemies)DrawEnemy(e);for(auto&t: towers)DrawTower(t,false);
+ for(auto&s:shots){DrawLineEx(s.p,s.target,2,Fade(s.color,.25f));DrawCircleV(s.p,4,s.color);}
+ DrawRectangle(0,0,W,58,Color{10,13,24,240});
+ Text(TextFormat("GOLD  %d",gold),22,17,24,GOLD);Text(TextFormat("WAVE  %d",wave),220,17,24,WHITE);
+ Text(TextFormat("KILLS  %d",kills),390,17,24,WHITE);Text(TextFormat("BASE  %d/20",baseHp),555,17,24,Color{120,205,255,255});
+ Panel({1010,70,250,205},Color{12,16,30,235});Text("UNIT SELECT",1030,88,20,WHITE);
+ for(int i=0;i<6;i++){bool own=Owns(i);DrawCircle(1045,127+i*24,8,own?units[i].color:Color{70,72,84,255});
+  Text(TextFormat("%d  %s  (%d)",i+1,units[i].name,units[i].cost),1062,117+i*24,16,!own?GRAY:(i==selected?GOLD:LIGHTGRAY));}
+ Panel({1010,290,250,115},Color{12,16,30,235});
+ Text(waveActive?"WAVE IN PROGRESS":"PRESS SPACE FOR WAVE",1024,307,16,WHITE);
+ Text("B - BACKPACK",1024,334,15,Color{175,190,230,255});
+ Button({1018,570,235,42},"OPEN BACKPACK");
+ if(selectedTower>=0&&selectedTower<(int)towers.size()){
+  Tower&t=towers[selectedTower];Panel({1010,420,250,137},Color{18,22,39,245});
+  Text(units[t.unit].name,1025,432,18,WHITE);Text(TextFormat("LEVEL %d / 5",t.level),1025,456,16,GOLD);
+  Text(TextFormat("UPGRADE: %d G  (U)",90*t.level),1025,481,15,LIGHTGRAY);
+  Text("DELETE: HALF REFUND",1025,507,14,Color{235,155,155,255});
+ }
+ Text("SPACE: WAVE  |  1-6: SELECT OWNED  |  CLICK: PLACE / SELECT  |  U: UPGRADE  |  DEL: SELL",18,675,15,Color{220,225,235,255});
+ if(baseHp<=0){DrawRectangle(0,0,W,H,Fade(BLACK,.65f));Text("BASE DESTROYED",470,300,42,RED);Text("Restart the game to try again.",485,355,20,WHITE);}
 }
 static void DrawMenu(){
  ClearBackground(Color{13,16,30,255});
- Text("ANIME",460,105,32,Color{125,155,255,255});Text("TOWER DEFENSE",460,145,48,WHITE);
- Text("2D TOP-DOWN BATTLE",490,205,22,Color{190,195,220,255});
- Button({490,300,300,58},"PLAY",true);Button({490,375,300,58},"SUMMON");Button({490,450,300,58},"COLLECTION");Button({490,525,300,58},"EXIT");
- Text("Prototype build 0.1  |  WASD not needed: tactical placement",385,650,18,GRAY);
+ DrawCircle(1010,250,175,Color{24,29,56,255});DrawCircleLines(1010,250,175,Fade(units[4].color,.55f));
+ DrawAnimeCharacter({1010,250},4,3);DrawAnimeCharacter({900,360},1,2);DrawAnimeCharacter({1120,360},2,2);
+ Text("ANIME",220,92,34,Color{135,164,255,255});Text("TOWER DEFENSE",220,132,52,WHITE);
+ Text("TACTICAL ANIME BATTLES",224,194,21,Color{185,196,226,255});
+ Button({220,270,330,58},"PLAY",true);Button({220,342,330,58},"SUMMON PORTAL");Button({220,414,330,58},"BACKPACK");
+ Button({220,486,330,58},"EXIT");
+ Text(TextFormat("GOLD  %d     UNITS  %d",gold,(int)collection.size()),222,574,20,GOLD);
+ Text("Build your squad. Defend the gate. Survive the waves.",222,620,18,GRAY);
 }
 static void DrawSummon(){
- ClearBackground(Color{17,19,37,255});Text("SUMMON PORTAL",440,90,42,WHITE);
- Text("One summon costs 100 gold. Rarities: Common -> Mythic",350,160,22,LIGHTGRAY);
- for(int i=0;i<6;i++){
-  int cx=390+(i%3)*250,cy=270+(i/3)*110;
-  DrawRectangleRounded({(float)(cx-80),(float)(cy-55),160,105},0.16f,8,Color{35,42,66,235});
-  DrawAnimeCharacter({(float)cx,(float)(cy-8)},i,1);
-  Text(units[i].name,cx-45,cy+35,17,WHITE);
-  Text(units[i].rarity,cx-42,cy+55,14,units[i].color);
+ ClearBackground(Color{17,19,37,255});DrawCircle(640,270,220,Color{27,30,60,255});DrawCircleLines(640,270,220,Fade(units[5].color,.6f));
+ Text("SUMMON PORTAL",440,65,42,WHITE);Text("One summon costs 100 gold  |  Common to Mythic",350,125,20,LIGHTGRAY);
+ for(int i=0;i<6;i++){int cx=330+(i%3)*310,cy=245+(i/3)*130;
+  Panel({(float)(cx-105),(float)(cy-55),210,116},Color{35,42,66,245});
+  DrawAnimeCharacter({(float)cx,(float)(cy-5)},i,1);
+  Text(units[i].name,cx-45,cy+35,17,WHITE);Text(units[i].rarity,cx-45,cy+56,14,units[i].color);
  }
- Button({480,530,320,65},"SUMMON  (100 GOLD)",true);Button({20,20,150,48},"BACK");
+ Button({470,530,340,65},"SUMMON  (100 GOLD)",true,gold<100);Button({20,20,150,48},"BACK");
+ Text(TextFormat("YOUR GOLD: %d",gold),510,615,20,GOLD);
+ if(lastSummon>=0&&revealTimer>0){
+  DrawRectangle(0,0,W,H,Fade(BLACK,.58f));Panel({440,185,400,360},Color{27,31,53,255});
+  Text("NEW UNIT!",555,210,28,GOLD);DrawAnimeCharacter({640,355},lastSummon,2);
+  Text(units[lastSummon].name,570,420,25,WHITE);Text(units[lastSummon].rarity,590,455,19,units[lastSummon].color);
+  Text("Added to your backpack",540,495,17,LIGHTGRAY);Button({550,510,180,42},"CONTINUE",true);
+ }
 }
-static void DrawCollection(){
- ClearBackground(Color{17,19,37,255});Text("YOUR COLLECTION",420,55,38,WHITE);
- for(int i=0;i<(int)collection.size();i++){int id=collection[i];int x=170+(i%4)*245,y=150+(i/4)*180;
-  DrawRectangleRounded({(float)x,(float)y,205,135},0.12f,8,Color{37,43,65,255});
-  DrawAnimeCharacter({(float)(x+43),(float)(y+63)},id,1);Text(units[id].name,x+78,y+24,22,WHITE);
-  Text(units[id].rarity,x+78,y+55,16,GOLD);Text(TextFormat("DMG %.0f  RANGE %.0f",units[id].damage,units[id].range),x+18,y+100,16,LIGHTGRAY);
+static void DrawBackpack(){
+ ClearBackground(Color{15,19,35,255});Text("BACKPACK  /  YOUR UNITS",380,38,36,WHITE);
+ Text("Select a fighter here, then place them on the battlefield.",340,82,18,LIGHTGRAY);
+ int cols=4;
+ for(int i=0;i<(int)collection.size()&&i<24;i++){
+  int id=collection[i],x=95+(i%cols)*275,y=135+(i/cols)*155;
+  bool active=(id==selected);
+  Panel({(float)x,(float)y,245,132},active?Color{58,49,94,255}:Color{35,42,64,255});
+  DrawAnimeCharacter({(float)(x+58),(float)(y+66)},id,1);
+  Text(units[id].name,x+112,y+26,19,WHITE);Text(units[id].rarity,x+112,y+52,15,units[id].color);
+  Text(TextFormat("DMG %.0f  RANGE %.0f",units[id].damage,units[id].range),x+112,y+80,14,LIGHTGRAY);
+  if(Click({(float)x,(float)y,245,132}))selected=id;
  }
- Button({20,20,150,48},"BACK");Text(TextFormat("Owned units: %d", (int)collection.size()),1020,30,20,GOLD);
+ if(collection.empty())Text("No units yet. Visit the summon portal.",390,300,22,GRAY);
+ Button({20,20,150,48},"BACK");Text(TextFormat("Owned: %d", (int)collection.size()),1050,38,18,GOLD);
+ Text(TextFormat("SELECTED: %s",units[selected].name),480,650,20,GOLD);
 }
 int main(){
- SetConfigFlags(FLAG_VSYNC_HINT|FLAG_WINDOW_RESIZABLE);InitWindow(W,H,"Anime Tower Defense 2D");
- SetTargetFPS(60);Load();
+ SetConfigFlags(FLAG_VSYNC_HINT);InitWindow(W,H,"Anime Tower Defense 2D");SetTargetFPS(60);Load();
  while(!WindowShouldClose()){
-  float dt=std::min(GetFrameTime(),0.04f);
+  float dt=std::min(GetFrameTime(),.04f);
   if(screen==MENU){
-   if(Click({490,300,300,58}))screen=PLAY;
-   if(Click({490,375,300,58}))screen=SUMMON;
-   if(Click({490,450,300,58}))screen=COLLECTION;
-   if(Click({490,525,300,58}))CloseWindow();
+   if(Click({220,270,330,58}))screen=PLAY;
+   if(Click({220,342,330,58})){screen=SUMMON;lastSummon=-1;}
+   if(Click({220,414,330,58}))screen=BACKPACK;
+   if(Click({220,486,330,58}))break;
   }else if(screen==SUMMON){
-   if(Click({20,20,150,48}))screen=MENU;
-   if(Click({480,530,320,65})&&gold>=100){gold-=100;collection.push_back(Roll());Save();}
-  }else if(screen==COLLECTION){if(Click({20,20,150,48}))screen=MENU;}
+   if(Click({20,20,150,48})&&revealTimer<=0)screen=MENU;
+   if(revealTimer>0&&Click({550,510,180,42}))revealTimer=0;
+   else if(revealTimer<=0&&Click({470,530,340,65})&&gold>=100){
+    gold-=100;lastSummon=Roll();collection.push_back(lastSummon);revealTimer=2.8f;Save();
+   }
+  }else if(screen==BACKPACK){if(Click({20,20,150,48}))screen=MENU;}
   else if(screen==PLAY){if(IsKeyPressed(KEY_ESCAPE)){screen=MENU;Save();}Update(dt);}
   BeginDrawing();
-  if(screen==MENU)DrawMenu();else if(screen==PLAY)DrawGame();else if(screen==SUMMON)DrawSummon();else DrawCollection();
+  if(screen==MENU)DrawMenu();else if(screen==PLAY)DrawGame();else if(screen==SUMMON)DrawSummon();else DrawBackpack();
   EndDrawing();
  }
  Save();CloseWindow();return 0;
