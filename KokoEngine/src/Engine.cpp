@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <chrono>
-#include <cmath>
 #include <gdiplus.h>
 #include <windowsx.h>
 
@@ -102,12 +101,10 @@ void Engine::Clear(Color color) {
 }
 
 void Engine::FillRect(float x, float y, float w, float h, Color color, float radius) {
+    (void)radius; // Rounded-corner geometry will be handled by the next renderer revision.
     if (!graphics_) return;
     Gdiplus::SolidBrush brush(ToGdi(color));
-    if (radius > 0.0f)
-        graphics_->FillRoundedRectangle(&brush, x, y, w, h, radius);
-    else
-        graphics_->FillRectangle(&brush, x, y, w, h);
+    graphics_->FillRectangle(&brush, x, y, w, h);
 }
 
 void Engine::StrokeRect(float x, float y, float w, float h, Color color, float thickness) {
@@ -172,8 +169,8 @@ bool Engine::DrawSpriteFrame(const std::wstring& path, int frame, int columns, i
 }
 
 void Engine::BeginFrame() {
-    HDC dc = GetDC(window_);
-    graphics_ = std::make_unique<Gdiplus::Graphics>(dc);
+    frameDC_ = GetDC(window_);
+    graphics_ = std::make_unique<Gdiplus::Graphics>(frameDC_);
     graphics_->SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
     graphics_->SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
     graphics_->SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAliasGridFit);
@@ -181,8 +178,8 @@ void Engine::BeginFrame() {
 
 void Engine::EndFrame() {
     graphics_.reset();
-    ReleaseDC(window_, GetDC(window_)); // Replaced below by the normal paint invalidation path.
-    InvalidateRect(window_, nullptr, FALSE);
+    if (frameDC_ && window_) ReleaseDC(window_, frameDC_);
+    frameDC_ = nullptr;
 }
 
 void Engine::ResetFrameInput() {
