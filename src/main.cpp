@@ -261,14 +261,20 @@ static void DrawMenu(){
 static void DrawSummon(){
  ClearBackground(Color{17,19,37,255});Text("SUMMON PORTAL",440,90,42,WHITE);
  Text("One summon costs 100 gold. Rarities: Common -> Mythic",350,160,22,LIGHTGRAY);
- for(int i=0;i<6;i++){DrawCircle(390+(i%3)*250,270+(i/3)*110,27,units[i].color);Text(units[i].rarity,350+(i%3)*250,310+(i/3)*110,18,WHITE);}
+ for(int i=0;i<6;i++){
+  int cx=390+(i%3)*250,cy=270+(i/3)*110;
+  DrawRectangleRounded({(float)(cx-80),(float)(cy-55),160,105},0.16f,8,Color{35,42,66,235});
+  DrawAnimeCharacter({(float)cx,(float)(cy-8)},i,1);
+  Text(units[i].name,cx-45,cy+35,17,WHITE);
+  Text(units[i].rarity,cx-42,cy+55,14,units[i].color);
+ }
  Button({480,530,320,65},"SUMMON  (100 GOLD)",true);Button({20,20,150,48},"BACK");
 }
 static void DrawCollection(){
  ClearBackground(Color{17,19,37,255});Text("YOUR COLLECTION",420,55,38,WHITE);
  for(int i=0;i<(int)collection.size();i++){int id=collection[i];int x=170+(i%4)*245,y=150+(i/4)*180;
   DrawRectangleRounded({(float)x,(float)y,205,135},0.12f,8,Color{37,43,65,255});
-  DrawCircle(x+40,y+48,25,units[id].color);Text(units[id].name,x+78,y+24,22,WHITE);
+  DrawAnimeCharacter({(float)(x+43),(float)(y+63)},id,1);Text(units[id].name,x+78,y+24,22,WHITE);
   Text(units[id].rarity,x+78,y+55,16,GOLD);Text(TextFormat("DMG %.0f  RANGE %.0f",units[id].damage,units[id].range),x+18,y+100,16,LIGHTGRAY);
  }
  Button({20,20,150,48},"BACK");Text(TextFormat("Owned units: %d", (int)collection.size()),1020,30,20,GOLD);
