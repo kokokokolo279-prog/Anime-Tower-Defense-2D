@@ -1,6 +1,7 @@
 #pragma once
 
 #include <windows.h>
+#include <objidl.h>
 #include <gdiplus.h>
 #include <array>
 #include <cstdint>
