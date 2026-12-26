@@ -261,8 +261,11 @@ void GameScene::DrawHero(Engine& e, Vec2 c, float s, int style, bool animated) {
     const float bob = animated ? std::sin(clock_ * 6.0f + style) * 4.0f : 0.0f;
     const float step = animated ? std::sin(clock_ * 9.0f + style) * 7.0f : 0.0f;
     e.FillCircle(c.x, c.y + 38.0f * s + bob, 34.0f * s, Color{0, 0, 0, 65});
-    e.FillRect(c.x - 30*s, c.y + 2*s + bob, 60*s, 58*s, Color{48, 57, 91, 255}, 12);
-    e.FillCircle(c.x, c.y + 23*s + bob, 28*s, Color{64, 77, 119, 255});
+    const Color outfits[] = {{48,57,91,255},{104,48,82,255},{34,93,91,255},{116,75,43,255},{72,53,113,255}};
+    e.FillRect(c.x - 30*s, c.y + 2*s + bob, 60*s, 58*s, outfits[style%5], 12);
+    e.FillCircle(c.x, c.y + 23*s + bob, 28*s, outfits[style%5]);
+    e.FillRect(c.x - 8*s, c.y + 6*s + bob, 16*s, 42*s, Color{225,222,244,220}, 4);
+    e.FillCircle(c.x, c.y + 12*s + bob, 5*s, Gold);
     e.FillRect(c.x - 35*s, c.y + 7*s + bob, 70*s, 12*s, hair, 5);
     e.DrawLine(c.x - 25*s, c.y + 20*s + bob, c.x - 46*s, c.y + 48*s + bob, hair, 7*s);
     e.DrawLine(c.x + 25*s, c.y + 20*s + bob, c.x + 46*s, c.y + 48*s + bob, hair, 7*s);
@@ -272,6 +275,27 @@ void GameScene::DrawHero(Engine& e, Vec2 c, float s, int style, bool animated) {
     e.FillCircle(c.x + 14*s, c.y - 39*s + bob, 20*s, hair);
     e.FillCircle(c.x - 27*s, c.y - 17*s + bob, 9*s, hair);
     e.FillCircle(c.x + 27*s, c.y - 18*s + bob, 9*s, hair);
+    if(style%5==0){
+        e.DrawLine(c.x-19*s,c.y-48*s+bob,c.x-30*s,c.y-67*s+bob,hair,8*s);
+        e.DrawLine(c.x+3*s,c.y-48*s+bob,c.x+8*s,c.y-70*s+bob,hair,8*s);
+    } else if(style%5==1){
+        e.FillCircle(c.x-38*s,c.y-4*s+bob,12*s,hair);
+        e.FillCircle(c.x+38*s,c.y-4*s+bob,12*s,hair);
+        e.DrawLine(c.x-38*s,c.y+3*s+bob,c.x-47*s,c.y+37*s+bob,hair,7*s);
+        e.DrawLine(c.x+38*s,c.y+3*s+bob,c.x+47*s,c.y+37*s+bob,hair,7*s);
+    } else if(style%5==2){
+        e.FillRect(c.x-29*s,c.y-39*s+bob,58*s,6*s,Cyan,3);
+        e.FillCircle(c.x+22*s,c.y-36*s+bob,5*s,Gold);
+    } else if(style%5==3){
+        e.DrawLine(c.x-18*s,c.y-44*s+bob,c.x-29*s,c.y-68*s+bob,hair,9*s);
+        e.DrawLine(c.x+18*s,c.y-44*s+bob,c.x+29*s,c.y-68*s+bob,hair,9*s);
+        e.FillCircle(c.x-29*s,c.y-68*s+bob,5*s,Gold);
+        e.FillCircle(c.x+29*s,c.y-68*s+bob,5*s,Gold);
+    } else {
+        e.FillRect(c.x-22*s,c.y-48*s+bob,44*s,5*s,Gold,2);
+        e.FillCircle(c.x,c.y-58*s+bob,8*s,Gold);
+        e.FillCircle(c.x,c.y-58*s+bob,3*s,White);
+    }
     e.FillRect(c.x - 25*s, c.y - 30*s + bob, 50*s, 13*s, hair, 6);
     e.FillCircle(c.x - 9*s, c.y - 17*s + bob, 3*s, Ink);
     e.FillCircle(c.x + 9*s, c.y - 17*s + bob, 3*s, Ink);
@@ -283,8 +307,12 @@ void GameScene::DrawHero(Engine& e, Vec2 c, float s, int style, bool animated) {
     e.DrawLine(c.x - 15*s, c.y + 52*s + bob, c.x - 17*s + step*s, c.y + 80*s + bob, Color{27,32,54,255}, 10*s);
     e.DrawLine(c.x + 15*s, c.y + 52*s + bob, c.x + 17*s - step*s, c.y + 80*s + bob, Color{27,32,54,255}, 10*s);
     e.DrawLine(c.x + 31*s, c.y + 18*s + bob, c.x + 52*s, c.y - 2*s + bob, Color{226,225,244,255}, 5*s);
-    e.DrawLine(c.x + 52*s, c.y - 2*s + bob, c.x + 65*s, c.y - 18*s + bob, Gold, 4*s);
-    e.FillCircle(c.x + 65*s, c.y - 18*s + bob, 5*s, Cyan);
+    e.DrawLine(c.x + 52*s, c.y - 2*s + bob, c.x + 65*s, c.y - 18*s + bob, style%2==0?Gold:Cyan, 4*s);
+    e.FillCircle(c.x + 65*s, c.y - 18*s + bob, 5*s, style%2==0?Cyan:Pink);
+    if(style%5==2 || style%5==4){
+        e.FillCircle(c.x-35*s,c.y+30*s+bob,7*s,Gold);
+        e.DrawLine(c.x-35*s,c.y+30*s+bob,c.x-51*s,c.y+46*s+bob,Cyan,3*s);
+    }
     e.FillCircle(c.x, c.y + 12*s + bob, 5*s, Gold);
 }
 
