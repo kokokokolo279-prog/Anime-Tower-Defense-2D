@@ -38,6 +38,7 @@ namespace AnimeTowerDefense
             DontDestroyOnLoad(gameObject);
             Application.targetFrameRate = 120;
             QualitySettings.vSyncCount = 1;
+            if (GetComponent<GameRuntime>() == null) gameObject.AddComponent<GameRuntime>();
         }
     }
 }
