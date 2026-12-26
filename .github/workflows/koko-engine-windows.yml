@@ -1,13 +1,13 @@
-name: Koko Engine Windows Build
+name: Koko Anime Defense - Windows Build
 
 on:
   push:
-    branches: [koko-engine]
+    branches: [anime-td-2d]
     paths:
       - "KokoEngine/**"
       - ".github/workflows/koko-engine-windows.yml"
   pull_request:
-    branches: [koko-engine]
+    branches: [anime-td-2d]
     paths:
       - "KokoEngine/**"
       - ".github/workflows/koko-engine-windows.yml"
@@ -26,6 +26,6 @@ jobs:
       - name: Upload executable
         uses: actions/upload-artifact@v4
         with:
-          name: KokoAnimeTD-Windows-x64
+          name: Koko-Anime-Defense-2D-Windows-x64
           path: KokoEngine/build/bin/KokoAnimeTD.exe
           if-no-files-found: error
