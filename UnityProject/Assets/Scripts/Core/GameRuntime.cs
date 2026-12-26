@@ -29,7 +29,7 @@ namespace AnimeTowerDefense
         private string page="Home";
         private int selected=-1, placed=0, enemyCount=0, baseHp=100;
         private float battleClock, enemyClock, attackClock;
-        private bool waveRunning;
+        private bool waveRunning;\n        private Text battleStatus;
         private readonly List<float> enemies=new List<float>();
         private readonly List<int> towers=new List<int>();
         private readonly string[] ids={"yuji","ichigo","denji","tanjiro","gojo","kisuke"};
@@ -205,7 +205,7 @@ namespace AnimeTowerDefense
             if(attackClock>=.7f&&towers.Count>0) { attackClock=0; int kills=Math.Min(enemies.Count,Math.Max(1,towers.Count/2)); for(int k=0;k<kills;k++) enemies.RemoveAt(0); data.gold+=kills*12; }
             if(baseHp<=0) { baseHp=100; waveRunning=false; ShowPopup("CORE DESTROYED","The defense was overwhelmed. Try a stronger squad."); ShowBattle(); return; }
             if(enemyCount==0&&enemies.Count==0) { waveRunning=false; data.wave++; data.wins++; data.gold+=100+data.wave*15; Save(); ShowPopup("WAVE CLEARED","Victory! Gold reward added to your account."); ShowBattle(); }
-            else if(Time.frameCount%30==0) ShowBattle();
+            if(battleStatus!=null) battleStatus.text="WAVE  "+(data.wave+1)+"\\nENEMIES  "+enemies.Count+"\\nDEPLOYED  "+towers.Count+"/10\\nCORE  "+baseHp+" HP";
         }
         private void ShowPopup(string title,string message)
         {
