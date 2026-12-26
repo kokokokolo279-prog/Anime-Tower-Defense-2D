@@ -15,7 +15,6 @@ constexpr Color Gold{255, 207, 102, 255};
 constexpr Color Cyan{92, 224, 231, 255};
 constexpr Color Pink{255, 116, 171, 255};
 constexpr Color Purple{151, 117, 255, 255};
-constexpr float PI = 3.1415926535f;
 
 float Distance(Vec2 a, Vec2 b) {
     const float dx = a.x - b.x, dy = a.y - b.y;
@@ -36,9 +35,9 @@ bool GameScene::Hit(float x, float y, float w, float h, Vec2 p) const {
 
 void GameScene::OnEnter(Engine&) {
     path_ = {{90, 300}, {250, 300}, {250, 490}, {480, 490},
-             {480, 245}, {730, 245}, {730, 440}, {1000, 440}, {1160, 330}};
+             {480, 245}, {730, 245}, {730, 440}, {1000, 440}};
     const Vec2 pads[] = {{155, 190}, {350, 370}, {390, 570}, {580, 365},
-                         {635, 150}, {850, 335}, {910, 540}, {1060, 235}};
+                         {635, 150}, {850, 335}, {910, 540}, {980, 235}};
     for (int i = 0; i < 8; ++i) {
         Tower t;
         t.position = pads[i];
