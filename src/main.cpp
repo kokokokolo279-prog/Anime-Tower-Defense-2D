@@ -66,7 +66,7 @@ static void Background(){
   Color tile=((x/48+y/48)%2)?Color{34,59,54,255}:Color{39,66,57,255};
   DrawRectangle(x,y,47,47,tile);
   for(int k=0;k<3;k++){
-   int sx=x+GetRandomValue(5,42),sy=y+GetRandomValue(5,42);
+   int sx=x+5+((x*13+y*7+k*17)%38),sy=y+5+((x*3+y*11+k*19)%38);
    DrawCircle(sx,sy,1,Color{67,94,68,130});
   }
  }
