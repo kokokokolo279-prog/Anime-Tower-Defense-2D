@@ -27,5 +27,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Koko-Anime-Defense-2D-Windows-x64
-          path: KokoEngine/build/bin/KokoAnimeTD.exe
+          path: KokoEngine/build/bin/Release/KokoAnimeTD.exe
           if-no-files-found: error
