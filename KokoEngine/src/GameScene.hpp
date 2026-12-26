@@ -7,6 +7,7 @@ namespace koko {
 
 class GameScene final : public Scene {
 public:
+    void OnEnter(Engine& engine) override;
     void Update(Engine& engine, float deltaSeconds) override;
     void Render(Engine& engine) override;
 
