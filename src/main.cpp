@@ -64,16 +64,89 @@ static void Background(){
  DrawCircleV(base,25,Color{205,220,255,255}); Text("BASE",1052,343,18,WHITE);
 }
 static void DrawEnemy(const Enemy&e){
- DrawCircleV(e.p,e.boss?24:14,e.boss?Color{145,45,65,255}:Color{175,70,78,255});
- DrawCircleV({e.p.x-5,e.p.y-3},3,WHITE);DrawCircleV({e.p.x+5,e.p.y-3},3,WHITE);
- DrawRectangle((int)e.p.x-20,(int)e.p.y-(e.boss?38:27),40,5,DARKGRAY);
- DrawRectangle((int)e.p.x-20,(int)e.p.y-(e.boss?38:27),(int)(40*e.hp/e.maxHp),5,GREEN);
+ float bob=std::sin(gameTime*7.0f+e.p.x*0.03f)*2.5f;
+ Vector2 p={e.p.x,e.p.y+bob};
+ float s=e.boss?1.55f:1.0f;
+ DrawEllipse((int)p.x,(int)(p.y+13*s),23*s,8*s,Color{8,12,18,95});
+ if(e.boss){
+  DrawCircleV({p.x,p.y-2},25,Color{62,25,48,255});
+  DrawCircleV({p.x,p.y-5},19,Color{155,48,72,255});
+  DrawTriangle({p.x-17,p.y-19},{p.x-27,p.y-39},{p.x-7,p.y-24},Color{205,115,75,255});
+  DrawTriangle({p.x+17,p.y-19},{p.x+27,p.y-39},{p.x+7,p.y-24},Color{205,115,75,255});
+  DrawRectangleRounded({p.x-13,p.y-11,26,17},0.25f,5,Color{72,30,46,255});
+  DrawCircleV({p.x-7,p.y-3},4,Color{255,220,120,255});DrawCircleV({p.x+7,p.y-3},4,Color{255,220,120,255});
+  DrawLineEx({p.x-10,p.y+9},{p.x+10,p.y+9},3,Color{35,15,28,255});
+ }else{
+  DrawCircleV({p.x,p.y+2},15,Color{65,35,48,255});
+  DrawCircleV({p.x,p.y-2},12,Color{174,72,82,255});
+  DrawTriangle({p.x-9,p.y-9},{p.x-13,p.y-22},{p.x-2,p.y-12},Color{190,115,85,255});
+  DrawTriangle({p.x+9,p.y-9},{p.x+13,p.y-22},{p.x+2,p.y-12},Color{190,115,85,255});
+  DrawCircleV({p.x-4,p.y-3},2.4f,Color{255,225,145,255});DrawCircleV({p.x+4,p.y-3},2.4f,Color{255,225,145,255});
+  DrawLineEx({p.x-5,p.y+7},{p.x+5,p.y+7},2,Color{55,20,30,255});
+ }
+ float bw=e.boss?58:38, by=p.y-(e.boss?51:31);
+ DrawRectangleRounded({p.x-bw/2-2,by-2,bw+4,8},0.5f,5,Color{12,14,22,220});
+ DrawRectangleRounded({p.x-bw/2,by,bw,4},0.5f,5,Color{65,35,42,255});
+ DrawRectangleRounded({p.x-bw/2,by,bw*std::clamp(e.hp/e.maxHp,0.0f,1.0f),4},0.5f,5,e.boss?Color{255,95,115,255}:Color{105,230,135,255});
+}
+static void DrawAnimeCharacter(Vector2 at,int id,int level){
+ const UnitDef&u=units[id];
+ float bob=std::sin(gameTime*3.4f+at.x*0.04f)*2.0f;
+ Vector2 p={at.x,at.y+bob};
+ Color skin={246,205,177,255}, dark={30,27,42,255};
+ Color hair=dark, coat=u.color, trim={245,220,165,255};
+ if(id==0){hair={65,42,38,255};coat={205,65,67,255};}
+ if(id==1){hair={238,132,48,255};coat={48,49,65,255};}
+ if(id==2){hair={242,215,190,255};coat={190,48,52,255};}
+ if(id==3){hair={48,45,43,255};coat={40,105,166,255};}
+ if(id==4){hair={38,42,72,255};coat={48,55,104,255};skin={250,218,195,255};}
+ if(id==5){hair={220,190,135,255};coat={48,112,92,255};}
+ DrawEllipse((int)p.x,(int)(p.y+17),22,8,Color{8,12,18,105});
+ float aura=25.0f+(level-1)*2.0f;
+ DrawCircleLines((int)p.x,(int)p.y,(int)aura,Fade(u.color,0.48f));
+ DrawCircleLines((int)p.x,(int)p.y,(int)(aura+3),Fade(u.color,0.20f));
+ // feet and legs
+ DrawLineEx({p.x-6,p.y+9},{p.x-9,p.y+17},5,dark);
+ DrawLineEx({p.x+6,p.y+9},{p.x+9,p.y+17},5,dark);
+ DrawEllipse((int)(p.x-10),(int)(p.y+18),6,3,Color{28,27,39,255});
+ DrawEllipse((int)(p.x+10),(int)(p.y+18),6,3,Color{28,27,39,255});
+ // coat silhouette, shoulders and scarf
+ DrawTriangle({p.x-14,p.y-7},{p.x+14,p.y-7},{p.x+12,p.y+13},coat);
+ DrawTriangle({p.x-14,p.y-7},{p.x+12,p.y+13},{p.x-12,p.y+13},coat);
+ DrawLineEx({p.x-12,p.y-6},{p.x-17,p.y+7},6,coat);
+ DrawLineEx({p.x+12,p.y-6},{p.x+17,p.y+7},6,coat);
+ DrawLineEx({p.x-8,p.y+2},{p.x+8,p.y+2},2,trim);
+ DrawLineEx({p.x,p.y-5},{p.x,p.y+11},2,trim);
+ // neck and face
+ DrawRectangle((int)p.x-4,(int)p.y-13,8,8,skin);
+ DrawEllipse((int)p.x,(int)p.y-19,10,12,skin);
+ DrawCircleV({p.x-4,p.y-19},1.6f,dark);DrawCircleV({p.x+4,p.y-19},1.6f,dark);
+ DrawLineEx({p.x-3,p.y-13},{p.x+3,p.y-13},1.2f,Color{130,65,65,255});
+ // hair caps and signature locks
+ DrawCircleV({p.x,p.y-26},10,hair);
+ DrawTriangle({p.x-10,p.y-25},{p.x-8,p.y-36},{p.x-1,p.y-26},hair);
+ DrawTriangle({p.x-3,p.y-27},{p.x+2,p.y-38},{p.x+5,p.y-25},hair);
+ DrawTriangle({p.x+3,p.y-27},{p.x+11,p.y-34},{p.x+9,p.y-22},hair);
+ if(id==1||id==2){DrawTriangle({p.x+5,p.y-31},{p.x+15,p.y-28},{p.x+8,p.y-19},hair);}
+ if(id==4){DrawRectangle((int)p.x-10,(int)p.y-27,20,5,Color{22,25,45,255});}
+ if(id==5){DrawLineEx({p.x-11,p.y-18},{p.x-17,p.y-6},3,hair);DrawLineEx({p.x+11,p.y-18},{p.x+17,p.y-6},3,hair);}
+ // weapon silhouette varies by character
+ if(id==0||id==1||id==3||id==5){
+  DrawLineEx({p.x+13,p.y+3},{p.x+24,p.y-17},4,Color{75,53,43,255});
+  DrawLineEx({p.x+19,p.y-13},{p.x+31,p.y-34},3,trim);
+  DrawLineEx({p.x+21,p.y-12},{p.x+33,p.y-33},1,WHITE);
+ }else{
+  DrawLineEx({p.x+13,p.y+4},{p.x+25,p.y-16},5,Color{45,38,42,255});
+  DrawLineEx({p.x+24,p.y-16},{p.x+32,p.y-30},3,Color{235,85,82,255});
+ }
+ if(level>1)DrawCircleLines((int)p.x,(int)p.y,29,Fade(GOLD,0.6f));
+ DrawCircleV({p.x-15,p.y-5},3,trim);
 }
 static void DrawTower(const Tower&t){
- const auto&u=units[t.unit]; DrawCircleV(t.p,22,Color{20,23,35,255});
- DrawCircleV(t.p,17,u.color); DrawCircleV({t.p.x-5,t.p.y-5},4,WHITE);
- DrawCircleLines((int)t.p.x,(int)t.p.y,23,Color{240,225,180,255});
- DrawText(TextFormat("%d",t.level),(int)t.p.x-5,(int)t.p.y+24,14,GOLD);
+ DrawAnimeCharacter(t.p,t.unit,t.level);
+ DrawCircleLines((int)t.p.x,(int)t.p.y,31,Fade(units[t.unit].color,0.8f));
+ DrawRectangleRounded({t.p.x-12,t.p.y+24,24,16},0.3f,4,Color{15,19,30,230});
+ DrawText(TextFormat("Lv.%d",t.level),(int)t.p.x-11,(int)t.p.y+27,10,GOLD);
 }
 static void StartWave(){
  if(waveActive||!enemies.empty())return;
