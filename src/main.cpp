@@ -16,9 +16,9 @@ static const UnitDef units[] = {
  {"Gojo","LEGENDARY",{115,125,245,255},105,245,1.15f,260,{232,232,245,255},{248,218,198,255},{40,48,91,255},{130,157,255,255}},
  {"Urahara","MYTHIC",{185,105,220,255},145,285,1.25f,340,{218,185,133,255},{239,194,158,255},{48,112,89,255},{221,196,129,255}}
 };
-struct Enemy { Vector2 p; float hp,maxHp,speed; int reward; bool boss; int waypoint=1; };
+struct Enemy { Vector2 p; float hp,maxHp,speed; int reward; bool boss; int waypoint=1; int id=0; };
 struct Tower { Vector2 p; int unit,level; float timer; };
-struct Shot { Vector2 p,target; float damage,speed; Color color; };
+struct Shot { Vector2 p,target; float damage,speed; Color color; int targetId=0; };
 enum Screen { MENU, PLAY, SUMMON, BACKPACK };
 static std::vector<Enemy> enemies;
 static std::vector<Tower> towers;
@@ -26,7 +26,8 @@ static std::vector<Shot> shots;
 static std::vector<int> collection;
 static std::mt19937 rng{std::random_device{}()};
 static int gold=500,wave=0,kills=0,selected=0,selectedTower=-1,lastSummon=-1,baseHp=20;
-static int waveMade=0,waveTotal=0,pity=0;
+static int waveMade=0,waveTotal=0,pity=0,nextEnemyId=1;
+static constexpr size_t MAX_TOWERS=100;
 static float spawnTimer=0,gameTime=0,revealTimer=0;
 static Screen screen=MENU;
 static bool waveActive=false;
@@ -34,7 +35,10 @@ static const int W=1280,H=720;
 static const Vector2 base={1080,350};
 static const Vector2 route[]={{-15,350},{180,350},{180,190},{420,190},{420,500},{680,500},{680,350},{1080,350}};
 static float dist(Vector2 a,Vector2 b){return Vector2Distance(a,b);}
-static bool Owns(int id){return std::find(collection.begin(),collection.end(),id)!=collection.end();}
+static int OwnedCount(int id){return (int)std::count(collection.begin(),collection.end(),id);}
+static int DeployedCount(int id){return (int)std::count_if(towers.begin(),towers.end(),[&](const Tower&t){return t.unit==id;});}
+static int AvailableCount(int id){return std::max(0,OwnedCount(id)-DeployedCount(id));}
+static bool Owns(int id){return OwnedCount(id)>0;}
 static void Save(){
  std::ofstream f("save.dat");if(!f)return;
  f<<"ATD2 4\n"<<gold<<" "<<wave<<" "<<kills<<" "<<baseHp<<" "<<pity<<"\n";
@@ -178,7 +182,7 @@ static void Update(float dt){
   if(!hitTower&&m.x<990&&m.x>30&&m.y>60&&m.y<650){
    bool lane=false;for(int i=0;i<7;i++)if(CheckCollisionPointLine(m,route[i],route[i+1],37))lane=true;
    bool occupied=false;for(auto&t:towers)if(dist(t.p,m)<52)occupied=true;
-   if(!lane&&!occupied&&Owns(selected)&&gold>=units[selected].cost){
+   if(!lane&&!occupied&&AvailableCount(selected)>0&&towers.size()<MAX_TOWERS&&gold>=units[selected].cost){
     gold-=units[selected].cost;towers.push_back({m,selected,1,0});selectedTower=(int)towers.size()-1;Save();
    }
   }
@@ -197,7 +201,7 @@ static void Update(float dt){
   if(spawnTimer<=0&&waveMade<waveTotal){
    bool boss=(wave%5==0&&waveMade==waveTotal-1);
    float hp=(boss?650:65)+wave*(boss?85:12);
-   enemies.push_back({route[0],hp,hp,boss?38.f:48.f,boss?180:18,boss,1});
+   enemies.push_back({route[0],hp,hp,boss?38.f:48.f,boss?180:18,boss,1,nextEnemyId++});
    waveMade++;spawnTimer=boss?2.f:.72f;
   }
  }
@@ -210,25 +214,28 @@ static void Update(float dt){
  for(auto&t:towers){
   t.timer-=dt;if(t.timer>0)continue;const auto&u=units[t.unit];float range=u.range+(t.level-1)*18;
   Enemy*target=nullptr;float best=range;for(auto&e:enemies){float d=dist(t.p,e.p);if(d<best){best=d;target=&e;}}
-  if(target){shots.push_back({t.p,target->p,u.damage*(1+(t.level-1)*.45f),430.f,u.color});t.timer=u.cooldown*std::pow(.92f,t.level-1);}
+  if(target){shots.push_back({t.p,target->p,u.damage*(1+(t.level-1)*.45f),430.f,u.color,target->id});t.timer=u.cooldown*std::pow(.92f,t.level-1);}
  }
  for(auto&s:shots){
+  auto target=std::find_if(enemies.begin(),enemies.end(),[&](const Enemy&e){return e.id==s.targetId;});
+  if(target==enemies.end()){s.speed=0;continue;}
+  s.target=target->p;
   Vector2 d=Vector2Subtract(s.target,s.p);float len=Vector2Length(d);
-  if(len<12){for(auto&e:enemies)if(dist(e.p,s.target)<25){e.hp-=s.damage;break;}s.speed=0;}
+  if(len<12){target->hp-=s.damage;s.speed=0;}
   else s.p=Vector2Add(s.p,Vector2Scale(d,std::min(1.f,s.speed*dt/len)));
  }
  shots.erase(std::remove_if(shots.begin(),shots.end(),[](Shot&s){return s.speed<=0;}),shots.end());
  if(waveActive&&waveMade>=waveTotal&&enemies.empty()&&spawnTimer<=0){waveActive=false;gold+=80+wave*12;Save();}
 }
 static void DrawGame(){
- Background();for(auto&e:enemies)DrawEnemy(e);for(auto&t: towers)DrawTower(t,false);
+ Background();for(auto&e:enemies)DrawEnemy(e);for(int i=0;i<(int)towers.size();i++)DrawTower(towers[i],i==selectedTower);
  for(auto&s:shots){DrawLineEx(s.p,s.target,2,Fade(s.color,.25f));DrawCircleV(s.p,4,s.color);}
  DrawRectangle(0,0,W,58,Color{10,13,24,240});
  Text(TextFormat("GOLD  %d",gold),22,17,24,GOLD);Text(TextFormat("WAVE  %d",wave),220,17,24,WHITE);
  Text(TextFormat("KILLS  %d",kills),390,17,24,WHITE);Text(TextFormat("BASE  %d/20",baseHp),555,17,24,Color{120,205,255,255});
  Panel({1010,70,250,205},Color{12,16,30,235});Text("UNIT SELECT",1030,88,20,WHITE);
- for(int i=0;i<6;i++){bool own=Owns(i);DrawCircle(1045,127+i*24,8,own?units[i].color:Color{70,72,84,255});
-  Text(TextFormat("%d  %s  (%d)",i+1,units[i].name,units[i].cost),1062,117+i*24,16,!own?GRAY:(i==selected?GOLD:LIGHTGRAY));}
+ for(int i=0;i<6;i++){bool own=Owns(i);int available=AvailableCount(i);DrawCircle(1045,127+i*24,8,own?units[i].color:Color{70,72,84,255});
+  Text(TextFormat("%d  %s  x%d",i+1,units[i].name,available),1062,117+i*24,16,!own?GRAY:(i==selected?GOLD:LIGHTGRAY));}
  Panel({1010,290,250,115},Color{12,16,30,235});
  Text(waveActive?"WAVE IN PROGRESS":"PRESS SPACE FOR WAVE",1024,307,16,WHITE);
  Text("CLICK A UNIT TO SELECT IT",1024,334,14,Color{175,190,230,255});
@@ -274,13 +281,14 @@ static void DrawBackpack(){
  ClearBackground(Color{15,19,35,255});Text("BACKPACK  /  YOUR UNITS",380,38,36,WHITE);
  Text("Select a fighter here, then place them on the battlefield.",340,82,18,LIGHTGRAY);
  int cols=4;
- for(int i=0;i<(int)collection.size()&&i<24;i++){
-  int id=collection[i],x=95+(i%cols)*275,y=135+(i/cols)*155;
+ for(int id=0;id<6;id++)if(OwnedCount(id)>0){
+  int x=95+(id%cols)*275,y=135+(id/cols)*155;
   bool active=(id==selected);
   Panel({(float)x,(float)y,245,132},active?Color{58,49,94,255}:Color{35,42,64,255});
   DrawAnimeCharacter({(float)(x+58),(float)(y+66)},id,1);
-  Text(units[id].name,x+112,y+26,19,WHITE);Text(units[id].rarity,x+112,y+52,15,units[id].color);
-  Text(TextFormat("DMG %.0f  RANGE %.0f",units[id].damage,units[id].range),x+112,y+80,14,LIGHTGRAY);
+  Text(units[id].name,x+112,y+22,19,WHITE);Text(units[id].rarity,x+112,y+46,15,units[id].color);
+  Text(TextFormat("OWNED %d  |  ON FIELD %d",OwnedCount(id),DeployedCount(id)),x+112,y+70,13,LIGHTGRAY);
+  Text(TextFormat("DMG %.0f  RANGE %.0f",units[id].damage,units[id].range),x+112,y+91,13,LIGHTGRAY);
   if(Click({(float)x,(float)y,245,132}))selected=id;
  }
  if(collection.empty())Text("No units yet. Visit the summon portal.",390,300,22,GRAY);
