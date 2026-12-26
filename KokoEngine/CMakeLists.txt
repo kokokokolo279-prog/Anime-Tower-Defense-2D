@@ -14,7 +14,7 @@ add_executable(KokoAnimeTD WIN32
 target_compile_features(KokoAnimeTD PRIVATE cxx_std_17)
 target_compile_definitions(KokoAnimeTD PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_include_directories(KokoAnimeTD PRIVATE src)
-target_link_libraries(KokoAnimeTD PRIVATE gdiplus user32 gdi32)
+target_link_libraries(KokoAnimeTD PRIVATE gdiplus user32 gdi32 winmm)
 
 if(MSVC)
     target_compile_options(KokoAnimeTD PRIVATE /W4 /permissive-)
