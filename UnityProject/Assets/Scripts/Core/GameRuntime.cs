@@ -163,7 +163,7 @@ namespace AnimeTowerDefense
                 Label(content,"★",23,ink,TextAnchor.MiddleCenter,new Vector2(119+x*190,-289-y*140),new Vector2(58,58),new Vector2(.5f,.5f));
             }
             Label(content,"CORE  "+baseHp+" HP",20,ink,TextAnchor.MiddleLeft,new Vector2(1120,-145),new Vector2(350,36));
-            Label(content,"WAVE  "+(data.wave+1)+"\nENEMIES  "+enemies.Count+"\nDEPLOYED  "+towers.Count+"/10",19,muted,TextAnchor.UpperLeft,new Vector2(1120,-205),new Vector2(350,130));
+            battleStatus=Label(content,"WAVE  "+(data.wave+1)+"\nENEMIES  "+enemies.Count+"\nDEPLOYED  "+towers.Count+"/10",19,muted,TextAnchor.UpperLeft,new Vector2(1120,-205),new Vector2(350,130));
             Btn(content,"DEPLOY SELECTED",new Vector2(1120,-370),new Vector2(350,54),Deploy);
             Btn(content,waveRunning?"WAVE IN PROGRESS":"START WAVE",new Vector2(1120,-438),new Vector2(350,54),StartWave,new Color(.25f,.55f,.38f));
             Btn(content,"UPGRADE LAST UNIT",new Vector2(1120,-506),new Vector2(350,48),Upgrade,new Color(.3f,.37f,.58f));
