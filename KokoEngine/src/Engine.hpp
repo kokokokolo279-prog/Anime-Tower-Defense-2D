@@ -72,6 +72,7 @@ private:
     void ResetFrameInput();
 
     HWND window_{nullptr};
+    HDC frameDC_{nullptr};
     HINSTANCE instance_{nullptr};
     int width_{1280};
     int height_{720};
