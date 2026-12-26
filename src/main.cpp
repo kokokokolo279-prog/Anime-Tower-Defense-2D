@@ -16,7 +16,7 @@ static const UnitDef units[] = {
  {"Gojo","LEGENDARY",{115,125,245,255},105,245,1.15f,260},
  {"Urahara","MYTHIC",{185,105,220,255},145,285,1.25f,340}
 };
-struct Enemy { Vector2 p; float hp,maxHp,speed; int reward; bool boss; };
+struct Enemy { Vector2 p; float hp,maxHp,speed; int reward; bool boss; int waypoint=1; };
 struct Tower { Vector2 p; int unit,level; float timer; };
 enum Screen { MENU, PLAY, SUMMON, COLLECTION };
 static std::vector<Enemy> enemies;
@@ -29,6 +29,7 @@ static Screen screen=MENU;
 static bool waveActive=false;
 static const int W=1280,H=720;
 static const Vector2 base={1080,350};
+static const Vector2 route[]={{-15,350},{180,350},{180,190},{420,190},{420,500},{680,500},{680,350},{1080,350}};
 static float dist(Vector2 a,Vector2 b){return Vector2Distance(a,b);}
 static void Save(){
  std::ofstream f("save.dat"); if(!f)return;
@@ -219,9 +220,13 @@ static void Update(float dt){
   if(made>=total&&enemies.empty()){waveActive=false;made=0;gold+=80+wave*12;Save();}
  }
  for(auto&e:enemies){
-  Vector2 d=Vector2Subtract(base,e.p);float len=Vector2Length(d);
-  if(len>0.01f)e.p=Vector2Add(e.p,Vector2Scale(d,(e.speed*dt)/len));
-  if(dist(e.p,base)<48)e.hp=0; // reaching base is a leak, not a player death in this prototype
+  Vector2 target=route[std::clamp(e.waypoint,1,7)];
+  Vector2 d=Vector2Subtract(target,e.p);float len=Vector2Length(d);
+  if(len<=e.speed*dt+1.5f){
+   e.p=target;
+   if(e.waypoint<7)e.waypoint++;
+   else e.hp=0; // enemy reached the base
+  }else if(len>0.01f)e.p=Vector2Add(e.p,Vector2Scale(d,(e.speed*dt)/len));
  }
  enemies.erase(std::remove_if(enemies.begin(),enemies.end(),[](Enemy&e){
   if(e.hp<=0){if(e.p.x>1030){return true;}gold+=e.reward;kills++;return true;}return false;
