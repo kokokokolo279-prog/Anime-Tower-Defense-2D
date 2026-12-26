@@ -1,115 +1,441 @@
 #include "GameScene.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <string>
 
 namespace koko {
 namespace {
-constexpr Color Background{13, 16, 29, 255};
-constexpr Color Panel{24, 29, 49, 245};
-constexpr Color PanelLight{34, 41, 66, 255};
-constexpr Color Accent{115, 91, 255, 255};
-constexpr Color Cyan{62, 215, 232, 255};
-constexpr Color White{245, 246, 255, 255};
-constexpr Color Muted{151, 160, 190, 255};
+constexpr Color Ink{13, 17, 31, 255};
+constexpr Color Panel{24, 31, 52, 248};
+constexpr Color Panel2{34, 44, 70, 255};
+constexpr Color White{246, 248, 255, 255};
+constexpr Color Muted{157, 170, 197, 255};
+constexpr Color Gold{255, 207, 102, 255};
+constexpr Color Cyan{92, 224, 231, 255};
+constexpr Color Pink{255, 116, 171, 255};
+constexpr Color Purple{151, 117, 255, 255};
+constexpr float PI = 3.1415926535f;
+
+float Distance(Vec2 a, Vec2 b) {
+    const float dx = a.x - b.x, dy = a.y - b.y;
+    return std::sqrt(dx * dx + dy * dy);
+}
+Color HeroColor(int style) {
+    static const Color colors[] = {
+        {106, 128, 255, 255}, {255, 112, 160, 255}, {83, 213, 188, 255},
+        {255, 185, 87, 255}, {177, 125, 255, 255}
+    };
+    return colors[style % 5];
+}
 }
 
-void GameScene::Update(Engine& engine, float dt) {
-    pulse_ += dt;
-    if (engine.WasKeyPressed(VK_ESCAPE)) selectedTab_ = 0;
+bool GameScene::Hit(float x, float y, float w, float h, Vec2 p) const {
+    return p.x >= x && p.x <= x + w && p.y >= y && p.y <= y + h;
+}
 
-    const Vec2 mouse = engine.MousePosition();
-    if (engine.WasMouseClicked()) {
-        if (mouse.y > engine.Height() - 92.0f) {
-            const int tab = static_cast<int>(mouse.x / (engine.Width() / 4.0f));
-            selectedTab_ = std::clamp(tab, 0, 3);
-        } else if (selectedTab_ == 1 && mouse.x > 850 && mouse.y > 440) {
-            if (gold_ >= 100) {
-                gold_ -= 100;
-                ++summonCount_;
+void GameScene::OnEnter(Engine&) {
+    path_ = {{90, 300}, {250, 300}, {250, 490}, {480, 490},
+             {480, 245}, {730, 245}, {730, 440}, {1000, 440}, {1160, 330}};
+    const Vec2 pads[] = {{155, 190}, {350, 370}, {390, 570}, {580, 365},
+                         {635, 150}, {850, 335}, {910, 540}, {1060, 235}};
+    for (int i = 0; i < 8; ++i) {
+        Tower t;
+        t.position = pads[i];
+        t.pad = i;
+        towers_.push_back(t);
+    }
+}
+
+Vec2 GameScene::PathPosition(float progress) const {
+    if (path_.empty()) return {};
+    const float total = static_cast<float>(path_.size() - 1);
+    const float scaled = std::clamp(progress, 0.0f, 0.9999f) * total;
+    const int segment = std::clamp(static_cast<int>(scaled), 0, static_cast<int>(path_.size()) - 2);
+    const float t = scaled - segment;
+    const Vec2 a = path_[segment], b = path_[segment + 1];
+    return {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t};
+}
+
+void GameScene::StartWave() {
+    if (waveActive_ || screen_ != Screen::Battle) return;
+    ++wave_;
+    toSpawn_ = 7 + wave_ * 3;
+    spawned_ = 0;
+    spawnTimer_ = 0.0f;
+    waveActive_ = true;
+    waveBanner_ = 2.0f;
+}
+
+void GameScene::SpawnEnemy() {
+    Enemy enemy;
+    enemy.maxHp = 42.0f + wave_ * 19.0f;
+    enemy.hp = enemy.maxHp;
+    enemy.speed = 0.075f + std::min(wave_, 12) * 0.003f;
+    enemy.reward = 18 + wave_ * 2;
+    enemy.radius = 14.0f;
+    if (wave_ % 5 == 0 && spawned_ == toSpawn_ - 1) {
+        enemy.boss = true;
+        enemy.maxHp *= 7.0f;
+        enemy.hp = enemy.maxHp;
+        enemy.speed *= 0.55f;
+        enemy.reward *= 8;
+        enemy.radius = 27.0f;
+    }
+    enemies_.push_back(enemy);
+    ++spawned_;
+}
+
+int GameScene::FindEnemyAt(Vec2 point) const {
+    for (int i = static_cast<int>(enemies_.size()) - 1; i >= 0; --i) {
+        if (enemies_[i].alive && Distance(PathPosition(enemies_[i].progress), point) < enemies_[i].radius + 12)
+            return i;
+    }
+    return -1;
+}
+
+void GameScene::UpdateProjectiles(float dt) {
+    for (auto& p : projectiles_) {
+        p.life += dt;
+        p.to.x += 0.0f;
+    }
+    projectiles_.erase(std::remove_if(projectiles_.begin(), projectiles_.end(),
+        [](const Projectile& p) { return p.life >= p.maxLife; }), projectiles_.end());
+}
+
+void GameScene::UpdateBattle(float dt) {
+    if (waveActive_) {
+        spawnTimer_ -= dt;
+        if (spawnTimer_ <= 0.0f && spawned_ < toSpawn_) {
+            SpawnEnemy();
+            spawnTimer_ = std::max(0.42f, 1.05f - wave_ * 0.025f);
+        }
+    }
+
+    for (auto& enemy : enemies_) {
+        if (!enemy.alive) continue;
+        enemy.progress += enemy.speed * dt;
+        if (enemy.progress >= 1.0f) {
+            enemy.alive = false;
+            baseHp_ -= enemy.boss ? 5 : 1;
+            if (baseHp_ <= 0) {
+                baseHp_ = 0;
+                waveActive_ = false;
+                victory_ = false;
+                screen_ = Screen::Result;
+                return;
             }
         }
     }
+
+    for (auto& tower : towers_) {
+        if (!tower.placed) continue;
+        tower.cooldown -= dt;
+        if (tower.cooldown > 0.0f) continue;
+        int target = -1;
+        float bestProgress = -1.0f;
+        for (int i = 0; i < static_cast<int>(enemies_.size()); ++i) {
+            const auto& enemy = enemies_[i];
+            if (!enemy.alive) continue;
+            const Vec2 pos = PathPosition(enemy.progress);
+            if (Distance(tower.position, pos) <= tower.range && enemy.progress > bestProgress) {
+                bestProgress = enemy.progress;
+                target = i;
+            }
+        }
+        if (target >= 0) {
+            auto& enemy = enemies_[target];
+            const float damage = 23.0f + tower.level * 17.0f;
+            enemy.hp -= damage;
+            tower.cooldown = std::max(0.24f, 0.82f - tower.level * 0.08f);
+            projectiles_.push_back({tower.position, PathPosition(enemy.progress), 0.0f, 0.14f, damage});
+            if (enemy.hp <= 0.0f) {
+                enemy.alive = false;
+                gold_ += enemy.reward;
+                ++totalKills_;
+            }
+        }
+    }
+
+    enemies_.erase(std::remove_if(enemies_.begin(), enemies_.end(),
+        [](const Enemy& e) { return !e.alive; }), enemies_.end());
+    UpdateProjectiles(dt);
+
+    if (waveActive_ && spawned_ >= toSpawn_ && enemies_.empty()) {
+        waveActive_ = false;
+        gold_ += 75 + wave_ * 10;
+        if (wave_ >= 10) {
+            victory_ = true;
+            screen_ = Screen::Result;
+        }
+    }
+}
+
+void GameScene::Update(Engine& e, float dt) {
+    clock_ += dt;
+    if (waveBanner_ > 0.0f) waveBanner_ -= dt;
+    const Vec2 m = e.MousePosition();
+
+    if (e.WasKeyPressed(VK_ESCAPE)) {
+        if (screen_ == Screen::Battle) screen_ = Screen::Lobby;
+        else screen_ = Screen::Lobby;
+    }
+    if (screen_ == Screen::Battle) UpdateBattle(dt);
+
+    if (!e.WasMouseClicked()) return;
+    if (Hit(24, 18, 1232, 70, m)) {
+        if (Hit(1070, 27, 170, 48, m)) screen_ = Screen::Lobby;
+    }
+
+    if (screen_ == Screen::Lobby) {
+        if (Hit(80, 460, 260, 74, m)) { screen_ = Screen::Battle; }
+        else if (Hit(370, 460, 260, 74, m)) screen_ = Screen::Summon;
+        else if (Hit(660, 460, 260, 74, m)) screen_ = Screen::Collection;
+    } else if (screen_ == Screen::Battle) {
+        if (Hit(1040, 600, 190, 62, m)) { StartWave(); return; }
+        if (Hit(1050, 515, 175, 58, m) && selectedPad_ >= 0) {
+            auto& tower = towers_[selectedPad_];
+            if (!tower.placed && gold_ >= 120) {
+                gold_ -= 120;
+                tower.placed = true;
+                tower.level = 1;
+            } else if (tower.placed && tower.level < 4 && gold_ >= 100 * tower.level) {
+                gold_ -= 100 * tower.level;
+                ++tower.level;
+                tower.range += 18.0f;
+            }
+            return;
+        }
+        selectedPad_ = -1;
+        for (int i = 0; i < static_cast<int>(towers_.size()); ++i) {
+            if (Distance(towers_[i].position, m) < 32.0f) { selectedPad_ = i; break; }
+        }
+        if (selectedPad_ < 0) {
+            const int enemy = FindEnemyAt(m);
+            if (enemy >= 0) selectedPad_ = -1;
+        }
+    } else if (screen_ == Screen::Summon) {
+        if (Hit(850, 445, 270, 72, m) && gems_ >= 10) {
+            gems_ -= 10;
+            const int hero = static_cast<int>((ownedHeroes_.size() * 3 + wave_ + totalKills_) % 5);
+            ownedHeroes_.push_back(hero);
+            selectedHero_ = hero;
+        }
+    } else if (screen_ == Screen::Collection) {
+        for (int i = 0; i < static_cast<int>(ownedHeroes_.size()); ++i) {
+            const float x = 70.0f + (i % 5) * 230.0f;
+            const float y = 205.0f + (i / 5) * 210.0f;
+            if (Hit(x, y, 190, 175, m)) selectedHero_ = ownedHeroes_[i];
+        }
+    } else if (screen_ == Screen::Result) {
+        if (Hit(500, 500, 280, 70, m)) {
+            enemies_.clear();
+            projectiles_.clear();
+            wave_ = 0;
+            baseHp_ = 20;
+            waveActive_ = false;
+            for (auto& tower : towers_) { tower.placed = false; tower.level = 1; }
+            screen_ = Screen::Lobby;
+        }
+    }
+}
+
+void GameScene::DrawHero(Engine& e, Vec2 c, float s, int style, bool animated) {
+    const Color hair = HeroColor(style);
+    const float bob = animated ? std::sin(clock_ * 5.0f + style) * 3.0f : 0.0f;
+    e.FillCircle(c.x, c.y + 38.0f * s + bob, 34.0f * s, Color{0, 0, 0, 65});
+    e.FillRect(c.x - 26*s, c.y + 2*s + bob, 52*s, 57*s, Color{48, 57, 91, 255}, 12);
+    e.FillRect(c.x - 34*s, c.y + 13*s + bob, 68*s, 18*s, hair, 8);
+    e.FillCircle(c.x, c.y - 20*s + bob, 29*s, Color{255, 213, 190, 255});
+    e.FillCircle(c.x - 19*s, c.y - 36*s + bob, 17*s, hair);
+    e.FillCircle(c.x + 14*s, c.y - 39*s + bob, 20*s, hair);
+    e.FillRect(c.x - 25*s, c.y - 30*s + bob, 50*s, 13*s, hair, 6);
+    e.FillCircle(c.x - 9*s, c.y - 17*s + bob, 3*s, Ink);
+    e.FillCircle(c.x + 9*s, c.y - 17*s + bob, 3*s, Ink);
+    e.DrawLine(c.x - 6*s, c.y - 3*s + bob, c.x + 6*s, c.y - 3*s + bob, Color{190, 91, 111, 255}, 2*s);
+    e.FillRect(c.x - 31*s, c.y + 51*s + bob, 24*s, 23*s, Color{27, 32, 54, 255}, 5);
+    e.FillRect(c.x + 7*s, c.y + 51*s + bob, 24*s, 23*s, Color{27, 32, 54, 255}, 5);
+}
+
+void GameScene::DrawTopBar(Engine& e) {
+    e.FillRect(24, 18, 1232, 70, Panel, 16);
+    e.DrawText(L"KOKO", 48, 34, 22, Cyan, true);
+    e.DrawText(L"ANIME DEFENSE", 118, 37, 19, White, true);
+    e.DrawText(L"2D TACTICAL RPG", 120, 61, 10, Muted, true);
+    e.FillRect(805, 31, 112, 42, Panel2, 10);
+    e.DrawText(L"GOLD  " + std::to_wstring(gold_), 818, 44, 14, Gold, true);
+    e.FillRect(928, 31, 112, 42, Panel2, 10);
+    e.DrawText(L"GEMS  " + std::to_wstring(gems_), 941, 44, 14, Cyan, true);
+    e.FillRect(1070, 27, 170, 48, Color{56, 49, 91, 255}, 10);
+    e.DrawText(L"MAIN MENU", 1105, 43, 14, White, true);
+}
+
+void GameScene::DrawNavigation(Engine& e) {
+    e.FillRect(24, 640, 1232, 56, Panel, 14);
+    e.DrawText(L"LOBBY", 115, 660, 15, White, true);
+    e.DrawText(L"SUMMON", 410, 660, 15, Muted, true);
+    e.DrawText(L"COLLECTION", 700, 660, 15, Muted, true);
+    e.DrawText(L"BATTLE", 1015, 660, 15, Muted, true);
+}
+
+void GameScene::DrawLobby(Engine& e) {
+    e.FillRect(24, 108, 1232, 510, Panel, 18);
+    e.FillCircle(1000, 315, 215, Color{64, 54, 128, 80});
+    e.DrawText(L"THE GATE OF", 75, 160, 17, Cyan, true);
+    e.DrawText(L"THE LAST REALM", 75, 190, 43, White, true);
+    e.DrawText(L"Build your squad. Hold the line. Save the realm.", 78, 250, 17, Muted);
+    e.DrawText(L"10 waves  /  5th wave boss  /  endless challenge soon", 78, 285, 13, Muted);
+    DrawHero(e, {930, 330}, 2.2f, 0, true);
+    DrawHero(e, {1080, 365}, 1.45f, 1, true);
+    DrawHero(e, {790, 390}, 1.25f, 2, true);
+    e.FillRect(80, 460, 260, 74, Purple, 13);
+    e.DrawText(L"START BATTLE", 125, 485, 20, White, true);
+    e.FillRect(370, 460, 260, 74, Panel2, 13);
+    e.DrawText(L"SUMMON HERO", 420, 485, 20, White, true);
+    e.FillRect(660, 460, 260, 74, Panel2, 13);
+    e.DrawText(L"COLLECTION", 715, 485, 20, White, true);
+    e.DrawText(L"DEMO BUILD 0.2  |  All heroes are original placeholders", 82, 570, 12, Muted);
+}
+
+void GameScene::DrawBattle(Engine& e) {
+    e.FillRect(24, 108, 1232, 510, Color{19, 34, 43, 255}, 18);
+    // Decorative grass tiles.
+    for (int y = 125; y < 610; y += 42)
+        for (int x = 40; x < 1240; x += 48)
+            e.FillRect(static_cast<float>(x), static_cast<float>(y), 2, 2, Color{45, 80, 67, 110});
+    // Winding enemy road.
+    for (size_t i = 1; i < path_.size(); ++i) {
+        e.DrawLine(path_[i-1].x, path_[i-1].y, path_[i].x, path_[i].y, Color{76, 67, 61, 255}, 54);
+        e.DrawLine(path_[i-1].x, path_[i-1].y, path_[i].x, path_[i].y, Color{137, 119, 96, 255}, 43);
+        e.DrawLine(path_[i-1].x, path_[i-1].y, path_[i].x, path_[i].y, Color{167, 146, 117, 255}, 2);
+    }
+    e.FillCircle(path_.front().x, path_.front().y, 27, Color{207, 92, 93, 255});
+    e.DrawText(L"SPAWN", path_.front().x - 26, path_.front().y - 48, 11, White, true);
+    e.FillCircle(path_.back().x, path_.back().y, 30, Color{78, 199, 222, 255});
+    e.DrawText(L"CORE", path_.back().x - 18, path_.back().y - 52, 11, White, true);
+
+    for (int i = 0; i < static_cast<int>(towers_.size()); ++i) {
+        const auto& t = towers_[i];
+        const Color ring = selectedPad_ == i ? Gold : Color{105, 166, 173, 180};
+        e.FillCircle(t.position.x, t.position.y, 26, Color{20, 28, 40, 210});
+        e.FillCircle(t.position.x, t.position.y, 22, ring);
+        e.FillCircle(t.position.x, t.position.y, 17, t.placed ? Purple : Color{55, 75, 83, 255});
+        if (t.placed) {
+            e.FillCircle(t.position.x, t.position.y - 3, 10, HeroColor(i));
+            e.DrawText(std::to_wstring(t.level), t.position.x - 4, t.position.y + 8, 10, White, true);
+            if (selectedPad_ == i) {
+                e.FillCircle(t.position.x, t.position.y, t.range, Color{105, 166, 255, 18});
+                e.DrawText(L"LV " + std::to_wstring(t.level), t.position.x - 19, t.position.y + 31, 10, White, true);
+            }
+        } else {
+            e.DrawText(L"+", t.position.x - 7, t.position.y - 12, 24, White, true);
+        }
+    }
+    for (const auto& enemy : enemies_) {
+        const Vec2 p = PathPosition(enemy.progress);
+        e.FillCircle(p.x, p.y, enemy.radius + 3, Color{10, 12, 20, 170});
+        e.FillCircle(p.x, p.y, enemy.radius, enemy.boss ? Purple : Color{220, 91, 111, 255});
+        e.FillCircle(p.x - 5, p.y - 4, 3, White);
+        e.FillCircle(p.x + 5, p.y - 4, 3, White);
+        const float barW = enemy.boss ? 64.0f : 38.0f;
+        e.FillRect(p.x - barW/2, p.y - enemy.radius - 11, barW, 5, Color{60, 25, 38, 255});
+        e.FillRect(p.x - barW/2, p.y - enemy.radius - 11, barW * std::clamp(enemy.hp / enemy.maxHp, 0.0f, 1.0f), 5, Color{104, 225, 133, 255});
+    }
+    for (const auto& p : projectiles_) {
+        e.DrawLine(p.from.x, p.from.y, p.to.x, p.to.y, Cyan, 4);
+        e.FillCircle(p.to.x, p.to.y, 5, White);
+    }
+
+    e.FillRect(40, 120, 235, 54, Panel, 10);
+    e.DrawText(L"WAVE " + std::to_wstring(wave_), 56, 132, 18, White, true);
+    e.DrawText(L"CORE " + std::to_wstring(baseHp_) + L" / 20", 56, 153, 12, Cyan, true);
+    e.FillRect(1040, 120, 190, 465, Panel, 14);
+    e.DrawText(L"COMMAND", 1062, 143, 17, White, true);
+    e.DrawText(L"Select a pad", 1062, 181, 12, Muted);
+    if (selectedPad_ >= 0) {
+        const auto& t = towers_[selectedPad_];
+        e.DrawText(t.placed ? L"Hero tower" : L"Empty pad", 1062, 215, 15, Cyan, true);
+        if (t.placed) {
+            e.DrawText(L"Level " + std::to_wstring(t.level), 1062, 244, 13, White);
+            e.DrawText(L"Range " + std::to_wstring(static_cast<int>(t.range)), 1062, 266, 12, Muted);
+            e.DrawText(L"Upgrade cost", 1062, 315, 12, Muted);
+            e.DrawText(L" " + std::to_wstring(100 * t.level) + L" gold", 1062, 337, 15, Gold, true);
+        } else {
+            e.DrawText(L"Deploy a hero", 1062, 244, 13, White);
+            e.DrawText(L"Cost: 120 gold", 1062, 270, 13, Gold, true);
+        }
+        e.FillRect(1058, 515, 154, 58, Purple, 10);
+        e.DrawText(t.placed ? L"UPGRADE" : L"DEPLOY", 1093, 535, 15, White, true);
+    } else {
+        e.DrawText(L"Tap a circle", 1062, 215, 13, Muted);
+        e.DrawText(L"to deploy or", 1062, 237, 13, Muted);
+        e.DrawText(L"upgrade heroes.", 1062, 259, 13, Muted);
+    }
+    e.FillRect(1040, 600, 190, 62, waveActive_ ? Panel2 : Color{58, 143, 120, 255}, 12);
+    e.DrawText(waveActive_ ? L"WAVE RUNNING" : L"START WAVE", 1064, 621, 15, White, true);
+    if (waveBanner_ > 0.0f) {
+        e.FillRect(410, 112, 400, 48, Color{33, 38, 72, 235}, 12);
+        e.DrawText(L"WAVE " + std::to_wstring(wave_) + L" INCOMING", 510, 127, 19, Gold, true);
+    }
+    e.DrawText(L"KILLS " + std::to_wstring(totalKills_), 55, 590, 12, White, true);
+}
+
+void GameScene::DrawSummon(Engine& e) {
+    e.FillRect(24, 108, 1232, 510, Panel, 18);
+    e.DrawText(L"SUMMONING ALTAR", 65, 145, 30, White, true);
+    e.DrawText(L"Spend gems to recruit a new ally.", 68, 188, 16, Muted);
+    e.FillRect(110, 235, 620, 315, Panel2, 16);
+    e.FillCircle(420, 420, 116, Color{85, 67, 150, 100});
+    e.FillCircle(420, 420, 78, Color{119, 91, 201, 140});
+    DrawHero(e, {420, 345}, 1.9f, selectedHero_, true);
+    e.DrawText(L"ANCIENT PORTAL", 345, 515, 14, Cyan, true);
+    e.FillRect(790, 265, 360, 250, Panel2, 16);
+    e.DrawText(L"STANDARD RECRUIT", 830, 300, 20, White, true);
+    e.DrawText(L"Random hero  /  10 gems", 832, 342, 15, Muted);
+    e.DrawText(L"Owned heroes: " + std::to_wstring(ownedHeroes_.size()), 832, 380, 14, Cyan);
+    e.FillRect(850, 445, 270, 72, Purple, 13);
+    e.DrawText(L"SUMMON  x1", 930, 470, 20, White, true);
+}
+
+void GameScene::DrawCollection(Engine& e) {
+    e.FillRect(24, 108, 1232, 510, Panel, 18);
+    e.DrawText(L"HERO COLLECTION", 65, 145, 30, White, true);
+    e.DrawText(L"Select a hero to inspect your roster.", 68, 188, 15, Muted);
+    for (int i = 0; i < static_cast<int>(ownedHeroes_.size()); ++i) {
+        const float x = 70.0f + (i % 5) * 230.0f;
+        const float y = 220.0f + (i / 5) * 190.0f;
+        e.FillRect(x, y, 190, 165, Panel2, 13);
+        DrawHero(e, {x + 95, y + 67}, 0.72f, ownedHeroes_[i], true);
+        e.DrawText(L"ALLY " + std::to_wstring(i + 1), x + 17, y + 130, 13, White, true);
+        e.DrawText(L"RARE", x + 17, y + 148, 10, Gold, true);
+    }
+    e.FillRect(1000, 220, 210, 165, Color{45, 39, 82, 255}, 13);
+    DrawHero(e, {1105, 275}, 0.85f, selectedHero_, true);
+    e.DrawText(L"SELECTED HERO", 1030, 355, 12, Cyan, true);
+}
+
+void GameScene::DrawResult(Engine& e) {
+    e.FillRect(24, 108, 1232, 510, Panel, 18);
+    e.FillCircle(640, 320, 180, Color{83, 69, 150, 80});
+    e.DrawText(victory_ ? L"REALM DEFENDED!" : L"THE CORE HAS FALLEN", 330, 205, 34, victory_ ? Gold : Pink, true);
+    e.DrawText(L"Waves cleared: " + std::to_wstring(wave_), 525, 285, 19, White, true);
+    e.DrawText(L"Enemies defeated: " + std::to_wstring(totalKills_), 525, 322, 16, Muted);
+    e.FillRect(500, 500, 280, 70, Purple, 13);
+    e.DrawText(L"RETURN TO LOBBY", 545, 524, 18, White, true);
 }
 
 void GameScene::Render(Engine& e) {
-    const float w = static_cast<float>(e.Width());
-    const float h = static_cast<float>(e.Height());
-    e.Clear(Background);
-
-    // Soft decorative background glows.
-    e.FillCircle(w * 0.82f, h * 0.22f, 190.0f, Color{31, 29, 78, 70});
-    e.FillCircle(w * 0.12f, h * 0.82f, 230.0f, Color{18, 75, 92, 45});
-
-    e.FillRect(24, 20, w - 48, 72, Panel, 16);
-    e.DrawText(L"KOKO ENGINE", 48, 39, 19, Cyan, true);
-    e.DrawText(L"ANIME TOWER DEFENSE", 215, 39, 25, White, true);
-    e.DrawText(L"ALPHA 0.1  |  CUSTOM 2D RUNTIME", 218, 66, 11, Muted);
-    e.FillRect(w - 300, 36, 112, 38, PanelLight, 10);
-    e.DrawText(L" GOLD  " + std::to_wstring(gold_), w - 288, 46, 14, Color{255, 211, 105, 255}, true);
-    e.FillRect(w - 174, 36, 126, 38, PanelLight, 10);
-    e.DrawText(L" GEMS  " + std::to_wstring(gems_), w - 162, 46, 14, Cyan, true);
-
-    e.FillRect(24, 112, w - 48, h - 224, Panel, 18);
-    if (selectedTab_ == 0) {
-        e.DrawText(L"YOUR NEXT ADVENTURE STARTS HERE", 64, 154, 13, Cyan, true);
-        e.DrawText(L"Build a team. Defend the realm.", 64, 187, 34, White, true);
-        e.DrawText(L"A new anime tower defense is being forged in a custom engine.", 66, 237, 17, Muted);
-        e.FillRect(64, 300, 330, 210, PanelLight, 16);
-        e.FillCircle(229, 382, 64 + std::sin(pulse_ * 2.0f) * 4.0f, Color{87, 71, 188, 255});
-        e.FillCircle(229, 372, 39, Color{246, 192, 173, 255});
-        e.FillRect(204, 406, 50, 61, Color{55, 67, 112, 255}, 10);
-        e.DrawText(L"LEADER", 88, 475, 12, Cyan, true);
-        e.DrawText(L"Your first hero awaits.", 88, 493, 16, White);
-        e.FillRect(440, 300, w - 530, 210, Color{28, 35, 57, 255}, 16);
-        e.DrawText(L"ENGINE STATUS", 470, 330, 13, Cyan, true);
-        e.DrawText(L"[OK] Window + game loop", 470, 375, 18, White);
-        e.DrawText(L"[OK] 2D drawing primitives", 470, 411, 18, White);
-        e.DrawText(L"[OK] Keyboard + mouse input", 470, 447, 18, White);
-        e.DrawText(L"[NEXT] Sprite animation + map editor", 470, 483, 18, Muted);
-    } else if (selectedTab_ == 1) {
-        e.DrawText(L"SUMMON", 64, 148, 29, White, true);
-        e.DrawText(L"Recruit new heroes for your squad.", 66, 188, 16, Muted);
-        e.FillRect(64, 235, w - 128, 270, PanelLight, 16);
-        e.FillCircle(w * 0.42f, 365, 88, Color{75, 62, 151, 255});
-        e.FillCircle(w * 0.42f, 350, 56, Color{240, 189, 177, 255});
-        e.FillRect(w * 0.42f - 39, 397, 78, 78, Color{48, 57, 105, 255}, 12);
-        e.DrawText(L"STANDARD BANNER", w * 0.56f, 300, 15, Cyan, true);
-        e.DrawText(L"Single summon", w * 0.56f, 346, 26, White, true);
-        e.DrawText(L"Cost: 100 gold", w * 0.56f, 386, 17, Muted);
-        e.FillRect(w * 0.56f, 435, 190, 52, Accent, 12);
-        e.DrawText(L"SUMMON  x" + std::to_wstring(summonCount_), w * 0.56f + 24, 451, 17, White, true);
-    } else if (selectedTab_ == 2) {
-        e.DrawText(L"BACKPACK", 64, 148, 29, White, true);
-        e.DrawText(L"Your hero collection will appear here.", 66, 188, 16, Muted);
-        for (int i = 0; i < 6; ++i) {
-            const float x = 64.0f + (i % 3) * 220.0f;
-            const float y = 245.0f + (i / 3) * 145.0f;
-            e.FillRect(x, y, 190, 118, PanelLight, 14);
-            e.FillCircle(x + 54, y + 52, 29, Color{static_cast<BYTE>(90 + i * 18), 85, 180, 255});
-            e.DrawText(L"HERO SLOT " + std::to_wstring(i + 1), x + 96, y + 43, 13, White, true);
-            e.DrawText(L"Empty", x + 96, y + 66, 12, Muted);
-        }
-    } else {
-        e.DrawText(L"BATTLE", 64, 148, 29, White, true);
-        e.DrawText(L"Battle mode is the next major system to implement.", 66, 188, 16, Muted);
-        e.FillRect(64, 235, w - 128, 270, Color{20, 42, 52, 255}, 16);
-        for (int i = 0; i < 9; ++i) {
-            const float x = 115.0f + i * 112.0f;
-            e.FillRect(x, 310 + (i % 2) * 28, 72, 72, Color{39, 72, 78, 255}, 10);
-            e.FillCircle(x + 36, 346 + (i % 2) * 28, 17, Color{81, 211, 190, 255});
-        }
-        e.DrawText(L"MAP PREVIEW  /  WAVE SYSTEM COMING SOON", 105, 448, 14, Cyan, true);
+    e.Clear(Ink);
+    e.FillCircle(1120, 100, 230, Color{44, 47, 105, 38});
+    DrawTopBar(e);
+    switch (screen_) {
+    case Screen::Lobby: DrawLobby(e); break;
+    case Screen::Battle: DrawBattle(e); break;
+    case Screen::Summon: DrawSummon(e); break;
+    case Screen::Collection: DrawCollection(e); break;
+    case Screen::Result: DrawResult(e); break;
     }
-
-    const float navY = h - 86.0f;
-    e.FillRect(24, navY, w - 48, 64, Panel, 16);
-    const wchar_t* labels[] = {L"LOBBY", L"SUMMON", L"BACKPACK", L"BATTLE"};
-    for (int i = 0; i < 4; ++i) {
-        const float x = 24.0f + i * ((w - 48.0f) / 4.0f);
-        if (selectedTab_ == i) e.FillRect(x + 8, navY + 7, (w - 48.0f) / 4.0f - 16, 50, Color{54, 48, 104, 255}, 11);
-        e.DrawText(labels[i], x + 35, navY + 25, 15, selectedTab_ == i ? White : Muted, selectedTab_ == i);
-    }
+    if (screen_ != Screen::Battle && screen_ != Screen::Result) DrawNavigation(e);
 }
 
 } // namespace koko
