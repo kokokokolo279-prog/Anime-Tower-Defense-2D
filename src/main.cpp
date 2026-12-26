@@ -150,6 +150,11 @@ static void Update(float dt){
  if(IsMouseButtonPressed(MOUSE_BUTTON_LEFT)){
   Vector2 m=GetMousePosition();
   if(Click({1018,570,235,42})){screen=BACKPACK;return;}
+  for(int i=0;i<6;i++)if(Click({1020.0f,113.0f+i*24.0f,230,25})&&Owns(i)){selected=i;selectedTower=-1;return;}
+  if(selectedTower>=0&&selectedTower<(int)towers.size()){
+   if(Click({1018,475,235,32})){Tower&t=towers[selectedTower];int cost=90*t.level;if(t.level<5&&gold>=cost){gold-=cost;t.level++;Save();}return;}
+   if(Click({1018,512,235,32})){gold+=units[towers[selectedTower].unit].cost/2;towers.erase(towers.begin()+selectedTower);selectedTower=-1;Save();return;}
+  }
   bool hitTower=false;
   for(int i=0;i<(int)towers.size();i++)if(dist(towers[i].p,m)<31){selectedTower=i;hitTower=true;break;}
   if(!hitTower)selectedTower=-1;
@@ -209,13 +214,13 @@ static void DrawGame(){
   Text(TextFormat("%d  %s  (%d)",i+1,units[i].name,units[i].cost),1062,117+i*24,16,!own?GRAY:(i==selected?GOLD:LIGHTGRAY));}
  Panel({1010,290,250,115},Color{12,16,30,235});
  Text(waveActive?"WAVE IN PROGRESS":"PRESS SPACE FOR WAVE",1024,307,16,WHITE);
- Text("B - BACKPACK",1024,334,15,Color{175,190,230,255});
+ Text("CLICK A UNIT TO SELECT IT",1024,334,14,Color{175,190,230,255});
  Button({1018,570,235,42},"OPEN BACKPACK");
  if(selectedTower>=0&&selectedTower<(int)towers.size()){
   Tower&t=towers[selectedTower];Panel({1010,420,250,137},Color{18,22,39,245});
   Text(units[t.unit].name,1025,432,18,WHITE);Text(TextFormat("LEVEL %d / 5",t.level),1025,456,16,GOLD);
-  Text(TextFormat("UPGRADE: %d G  (U)",90*t.level),1025,481,15,LIGHTGRAY);
-  Text("DELETE: HALF REFUND",1025,507,14,Color{235,155,155,255});
+  Button({1018,475,235,32},TextFormat("UPGRADE  %d G",90*t.level),true,t.level>=5||gold<90*t.level);
+  Button({1018,512,235,32},"SELL  /  HALF REFUND");
  }
  Text("SPACE: WAVE  |  1-6: SELECT OWNED  |  CLICK: PLACE / SELECT  |  U: UPGRADE  |  DEL: SELL",18,675,15,Color{220,225,235,255});
  if(baseHp<=0){DrawRectangle(0,0,W,H,Fade(BLACK,.65f));Text("BASE DESTROYED",470,300,42,RED);Text("Restart the game to try again.",485,355,20,WHITE);}
