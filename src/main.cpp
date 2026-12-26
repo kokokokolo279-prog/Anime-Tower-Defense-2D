@@ -52,16 +52,49 @@ static void Button(Rectangle r,const char*label,bool hot=false){
  int tw=MeasureText(label,22); Text(label,(int)(r.x+r.width/2-tw/2),(int)(r.y+r.height/2-11),22,RAYWHITE);
 }
 static bool Click(Rectangle r){return IsMouseButtonPressed(MOUSE_BUTTON_LEFT)&&CheckCollisionPointRec(GetMousePosition(),r);}
+static void DrawTree(int x,int y,float scale){
+ DrawEllipse(x,y+17*scale,17*scale,7*scale,Color{8,12,16,75});
+ DrawRectangle((int)(x-3*scale),(int)(y-1*scale),(int)(6*scale),(int)(18*scale),Color{88,61,45,255});
+ DrawCircle(x,y-8*scale,(int)(15*scale),Color{25,75,65,255});
+ DrawCircle(x-8*scale,y-13*scale,(int)(9*scale),Color{35,102,76,255});
+ DrawCircle(x+8*scale,y-12*scale,(int)(10*scale),Color{44,116,79,255});
+ DrawCircle(x-4*scale,y-18*scale,(int)(5*scale),Color{83,145,91,255});
+}
 static void Background(){
- ClearBackground(Color{17,22,37,255});
+ ClearBackground(Color{22,36,43,255});
  for(int y=0;y<H;y+=48)for(int x=0;x<W;x+=48){
-  DrawRectangle(x,y,46,46,((x/48+y/48)%2)?Color{32,48,53,255}:Color{35,53,56,255});
+  Color tile=((x/48+y/48)%2)?Color{34,59,54,255}:Color{39,66,57,255};
+  DrawRectangle(x,y,47,47,tile);
+  for(int k=0;k<3;k++){
+   int sx=x+GetRandomValue(5,42),sy=y+GetRandomValue(5,42);
+   DrawCircle(sx,sy,1,Color{67,94,68,130});
+  }
  }
- // winding lane
+ // decorative shrubs and trees frame the battlefield
+ DrawTree(80,90,1.0f);DrawTree(290,90,0.8f);DrawTree(550,85,0.9f);
+ DrawTree(840,95,0.85f);DrawTree(1190,110,1.0f);
+ DrawTree(90,610,0.9f);DrawTree(310,620,0.75f);DrawTree(560,625,0.9f);
+ DrawTree(850,615,0.8f);DrawTree(1190,610,1.0f);
+ // winding road with soft shadow, stone edges and center dashes
  Vector2 pts[]={{0,350},{180,350},{180,190},{420,190},{420,500},{680,500},{680,350},{1080,350}};
- for(int i=0;i<7;i++){DrawLineEx(pts[i],pts[i+1],62,Color{93,78,67,255});DrawLineEx(pts[i],pts[i+1],3,Color{145,119,90,255});}
- DrawCircleV(base,49,Color{72,80,110,255}); DrawCircleV(base,39,Color{105,145,220,255});
- DrawCircleV(base,25,Color{205,220,255,255}); Text("BASE",1052,343,18,WHITE);
+ for(int i=0;i<7;i++){
+  DrawLineEx(pts[i],pts[i+1],76,Color{17,25,28,100});
+  DrawLineEx(pts[i],pts[i+1],68,Color{75,67,62,255});
+  DrawLineEx(pts[i],pts[i+1],60,Color{111,91,73,255});
+  DrawLineEx(pts[i],pts[i+1],2,Color{157,133,103,180});
+ }
+ for(int i=0;i<7;i++){
+  float len=Vector2Distance(pts[i],pts[i+1]);int marks=(int)(len/36);
+  for(int j=1;j<marks;j++){
+   Vector2 p=Vector2Lerp(pts[i],pts[i+1],(float)j/marks);
+   DrawCircleV(p,2,Color{190,163,126,150});
+  }
+ }
+ DrawCircleV(base,58,Color{35,43,66,255});DrawCircleLines((int)base.x,(int)base.y,58,Color{183,197,231,255});
+ DrawCircleV(base,45,Color{71,93,145,255});DrawCircleV(base,34,Color{119,157,225,255});
+ DrawCircleLines((int)base.x,(int)base.y,26,Color{220,231,255,255});
+ DrawCircleV(base,17,Color{211,226,255,255});
+ DrawText("BASE",1051,344,18,WHITE);
 }
 static void DrawEnemy(const Enemy&e){
  float bob=std::sin(gameTime*7.0f+e.p.x*0.03f)*2.5f;
