@@ -26,7 +26,7 @@ static std::vector<Shot> shots;
 static std::vector<int> collection;
 static std::mt19937 rng{std::random_device{}()};
 static int gold=500,wave=0,kills=0,selected=0,selectedTower=-1,lastSummon=-1,baseHp=20;
-static int waveMade=0,waveTotal=0;
+static int waveMade=0,waveTotal=0,pity=0;
 static float spawnTimer=0,gameTime=0,revealTimer=0;
 static Screen screen=MENU;
 static bool waveActive=false;
@@ -37,19 +37,35 @@ static float dist(Vector2 a,Vector2 b){return Vector2Distance(a,b);}
 static bool Owns(int id){return std::find(collection.begin(),collection.end(),id)!=collection.end();}
 static void Save(){
  std::ofstream f("save.dat");if(!f)return;
- f<<"ATD2 2\n"<<gold<<" "<<wave<<" "<<kills<<" "<<baseHp<<"\n";
+ f<<"ATD2 4\n"<<gold<<" "<<wave<<" "<<kills<<" "<<baseHp<<" "<<pity<<"\n";
+ f<<collection.size()<<"\n";
  for(int n:collection)f<<n<<" ";f<<"\n";
+ f<<towers.size()<<"\n";
+ for(const Tower&t:towers)f<<t.p.x<<" "<<t.p.y<<" "<<t.unit<<" "<<t.level<<"\n";
 }
 static void Load(){
  std::ifstream f("save.dat");if(!f){collection={0};return;}
  std::string magic;int version=0;f>>magic>>version;
- if(magic=="ATD2"){f>>gold>>wave>>kills>>baseHp;int n;while(f>>n)if(n>=0&&n<6&&collection.size()<500)collection.push_back(n);}
- else {f.clear();f.seekg(0);f>>gold>>wave>>kills;int n;while(f>>n)if(n>=0&&n<6&&collection.size()<500)collection.push_back(n);}
- gold=std::max(0,gold);baseHp=std::clamp(baseHp,0,20);
+ if(magic=="ATD2"&&version>=4){
+  f>>gold>>wave>>kills>>baseHp>>pity;
+  size_t count=0;f>>count;count=std::min<size_t>(count,500);
+  for(size_t i=0;i<count;i++){int n;f>>n;if(n>=0&&n<6)collection.push_back(n);}
+  size_t towerCount=0;f>>towerCount;towerCount=std::min<size_t>(towerCount,100);
+  for(size_t i=0;i<towerCount;i++){float x,y;int id,level;f>>x>>y>>id>>level;
+   if(f&&id>=0&&id<6&&level>=1&&level<=5&&x>30&&x<990&&y>60&&y<650)towers.push_back({{x,y},id,level,0});
+  }
+ }else if(magic=="ATD2"){
+  f>>gold>>wave>>kills>>baseHp;int n;while(f>>n)if(n>=0&&n<6&&collection.size()<500)collection.push_back(n);
+ }else{
+  f.clear();f.seekg(0);f>>gold>>wave>>kills;int n;while(f>>n)if(n>=0&&n<6&&collection.size()<500)collection.push_back(n);
+ }
+ gold=std::max(0,gold);wave=std::max(0,wave);kills=std::max(0,kills);
+ baseHp=std::clamp(baseHp,0,20);pity=std::clamp(pity,0,9);
  if(collection.empty())collection.push_back(0);
 }
 static int Roll(){
  std::uniform_int_distribution<int>d(1,1000);int r=d(rng);
+ if(pity>=9){pity=0;return r<=120?5:(r<=360?4:3);}
  if(r<=5)return 5;if(r<=45)return 4;if(r<=200)return 3;if(r<=420)return 2;if(r<=700)return 1;return 0;
 }
 static void Text(const char*s,int x,int y,int size,Color c){DrawText(s,x,y,size,c);}
@@ -143,6 +159,7 @@ static void StartWave(){
 }
 static void Update(float dt){
  gameTime+=dt;if(revealTimer>0)revealTimer-=dt;if(screen!=PLAY)return;
+ if(baseHp<=0){if(IsKeyPressed(KEY_R)||Click({515,385,250,52})){baseHp=20;waveActive=false;waveMade=waveTotal=0;enemies.clear();shots.clear();Save();}return;}
  if(IsKeyPressed(KEY_SPACE))StartWave();
  if(IsKeyPressed(KEY_ONE))selected=0;if(IsKeyPressed(KEY_TWO))selected=1;if(IsKeyPressed(KEY_THREE))selected=2;
  if(IsKeyPressed(KEY_FOUR))selected=3;if(IsKeyPressed(KEY_FIVE))selected=4;if(IsKeyPressed(KEY_SIX))selected=5;
@@ -222,8 +239,8 @@ static void DrawGame(){
   Button({1018,475,235,32},TextFormat("UPGRADE  %d G",90*t.level),true,t.level>=5||gold<90*t.level);
   Button({1018,512,235,32},"SELL  /  HALF REFUND");
  }
- Text("SPACE: WAVE  |  1-6: SELECT OWNED  |  CLICK: PLACE / SELECT  |  U: UPGRADE  |  DEL: SELL",18,675,15,Color{220,225,235,255});
- if(baseHp<=0){DrawRectangle(0,0,W,H,Fade(BLACK,.65f));Text("BASE DESTROYED",470,300,42,RED);Text("Restart the game to try again.",485,355,20,WHITE);}
+ Text("SPACE: WAVE  |  1-6: SELECT  |  CLICK: PLACE / SELECT  |  U: UPGRADE  |  DEL: SELL  |  B: BACKPACK",18,675,14,Color{220,225,235,255});
+ if(baseHp<=0){DrawRectangle(0,0,W,H,Fade(BLACK,.72f));Panel({360,245,560,220},Color{20,22,39,250});Text("BASE DESTROYED",490,275,42,RED);Text(TextFormat("You reached wave %d  |  Kills %d",wave,kills),490,335,20,WHITE);Button({515,385,250,52},"REPAIR BASE / RETRY",true);}
 }
 static void DrawMenu(){
  ClearBackground(Color{13,16,30,255});
@@ -238,7 +255,7 @@ static void DrawMenu(){
 }
 static void DrawSummon(){
  ClearBackground(Color{17,19,37,255});DrawCircle(640,270,220,Color{27,30,60,255});DrawCircleLines(640,270,220,Fade(units[5].color,.6f));
- Text("SUMMON PORTAL",440,65,42,WHITE);Text("One summon costs 100 gold  |  Common to Mythic",350,125,20,LIGHTGRAY);
+ Text("SUMMON PORTAL",440,65,42,WHITE);Text("One summon costs 100 gold  |  Common to Mythic",350,125,20,LIGHTGRAY);Text(TextFormat("EPIC+ GUARANTEE IN %d SUMMON(S)",10-pity),480,153,16,GOLD);
  for(int i=0;i<6;i++){int cx=330+(i%3)*310,cy=245+(i/3)*130;
   Panel({(float)(cx-105),(float)(cy-55),210,116},Color{35,42,66,245});
   DrawAnimeCharacter({(float)cx,(float)(cy-5)},i,1);
@@ -283,7 +300,7 @@ int main(){
    if(Click({20,20,150,48})&&revealTimer<=0)screen=MENU;
    if(revealTimer>0&&Click({550,510,180,42}))revealTimer=0;
    else if(revealTimer<=0&&Click({470,530,340,65})&&gold>=100){
-    gold-=100;lastSummon=Roll();collection.push_back(lastSummon);revealTimer=2.8f;Save();
+    gold-=100;lastSummon=Roll();if(lastSummon>=3)pity=0;else pity++;collection.push_back(lastSummon);revealTimer=2.8f;Save();
    }
   }else if(screen==BACKPACK){if(Click({20,20,150,48}))screen=MENU;}
   else if(screen==PLAY){if(IsKeyPressed(KEY_ESCAPE)){screen=MENU;Save();}Update(dt);}
