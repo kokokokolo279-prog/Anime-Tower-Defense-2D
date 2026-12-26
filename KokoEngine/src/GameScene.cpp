@@ -1,4 +1,5 @@
 #include "GameScene.hpp"
+#include "SoundFX.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -33,16 +34,24 @@ bool GameScene::Hit(float x, float y, float w, float h, Vec2 p) const {
     return p.x >= x && p.x <= x + w && p.y >= y && p.y <= y + h;
 }
 
-void GameScene::OnEnter(Engine&) {
-    path_ = {{90, 300}, {250, 300}, {250, 490}, {480, 490},
-             {480, 245}, {730, 245}, {730, 440}, {1000, 440}};
-    const Vec2 pads[] = {{155, 190}, {350, 370}, {390, 570}, {580, 365},
-                         {635, 150}, {850, 335}, {910, 540}, {980, 235}};
-    for (int i = 0; i < 8; ++i) {
-        Tower t;
-        t.position = pads[i];
-        t.pad = i;
-        towers_.push_back(t);
+void GameScene::OnEnter(Engine&) { BuildMap(); }
+
+void GameScene::BuildMap() {
+    towers_.clear();
+    if (mapIndex_ == 0) {
+        path_ = {{90,300},{250,300},{250,490},{480,490},{480,245},{730,245},{730,440},{1000,440}};
+    } else if (mapIndex_ == 1) {
+        path_ = {{90,470},{250,470},{250,235},{500,235},{500,520},{770,520},{770,300},{1000,300}};
+    } else {
+        path_ = {{90,220},{310,220},{310,430},{520,430},{520,180},{790,180},{790,480},{1000,480}};
+    }
+    const Vec2 pads[3][8] = {
+        {{155,190},{350,370},{390,570},{580,365},{635,150},{850,335},{910,540},{980,235}},
+        {{160,555},{355,350},{390,130},{610,360},{650,590},{865,420},{900,180},{1050,390}},
+        {{180,330},{390,150},{420,520},{620,310},{680,560},{860,100},{900,390},{1060,550}}
+    };
+    for (int i=0;i<8;++i) {
+        Tower t; t.position=pads[mapIndex_][i]; t.pad=i; towers_.push_back(t);
     }
 }
 
@@ -64,6 +73,7 @@ void GameScene::StartWave() {
     spawnTimer_ = 0.0f;
     waveActive_ = true;
     waveBanner_ = 2.0f;
+    PlayEffect(3);
 }
 
 void GameScene::SpawnEnemy() {
@@ -117,6 +127,7 @@ void GameScene::UpdateBattle(float dt) {
         if (enemy.progress >= 1.0f) {
             enemy.alive = false;
             baseHp_ -= enemy.boss ? 5 : 1;
+            PlayEffect(4);
             if (baseHp_ <= 0) {
                 baseHp_ = 0;
                 waveActive_ = false;
@@ -152,6 +163,7 @@ void GameScene::UpdateBattle(float dt) {
                 enemy.alive = false;
                 gold_ += enemy.reward;
                 ++totalKills_;
+                PlayEffect(1);
             }
         }
     }
@@ -182,11 +194,15 @@ void GameScene::Update(Engine& e, float dt) {
     if (screen_ == Screen::Battle) UpdateBattle(dt);
 
     if (!e.WasMouseClicked()) return;
+    PlayEffect(0);
     if (Hit(24, 18, 1232, 70, m)) {
         if (Hit(1070, 27, 170, 48, m)) screen_ = Screen::Lobby;
     }
 
     if (screen_ == Screen::Lobby) {
+        if (Hit(80, 345, 210, 62, m)) { mapIndex_=0; BuildMap(); return; }
+        if (Hit(310, 345, 210, 62, m)) { mapIndex_=1; BuildMap(); return; }
+        if (Hit(540, 345, 210, 62, m)) { mapIndex_=2; BuildMap(); return; }
         if (Hit(80, 460, 260, 74, m)) { screen_ = Screen::Battle; }
         else if (Hit(370, 460, 260, 74, m)) screen_ = Screen::Summon;
         else if (Hit(660, 460, 260, 74, m)) screen_ = Screen::Collection;
@@ -216,6 +232,7 @@ void GameScene::Update(Engine& e, float dt) {
     } else if (screen_ == Screen::Summon) {
         if (Hit(850, 445, 270, 72, m) && gems_ >= 10) {
             gems_ -= 10;
+            PlayEffect(2);
             const int hero = static_cast<int>((ownedHeroes_.size() * 3 + wave_ + totalKills_) % 5);
             ownedHeroes_.push_back(hero);
             selectedHero_ = hero;
@@ -241,19 +258,34 @@ void GameScene::Update(Engine& e, float dt) {
 
 void GameScene::DrawHero(Engine& e, Vec2 c, float s, int style, bool animated) {
     const Color hair = HeroColor(style);
-    const float bob = animated ? std::sin(clock_ * 5.0f + style) * 3.0f : 0.0f;
+    const float bob = animated ? std::sin(clock_ * 6.0f + style) * 4.0f : 0.0f;
+    const float step = animated ? std::sin(clock_ * 9.0f + style) * 7.0f : 0.0f;
     e.FillCircle(c.x, c.y + 38.0f * s + bob, 34.0f * s, Color{0, 0, 0, 65});
-    e.FillRect(c.x - 26*s, c.y + 2*s + bob, 52*s, 57*s, Color{48, 57, 91, 255}, 12);
+    e.FillRect(c.x - 30*s, c.y + 2*s + bob, 60*s, 58*s, Color{48, 57, 91, 255}, 12);
+    e.FillCircle(c.x, c.y + 23*s + bob, 28*s, Color{64, 77, 119, 255});
+    e.FillRect(c.x - 35*s, c.y + 7*s + bob, 70*s, 12*s, hair, 5);
+    e.DrawLine(c.x - 25*s, c.y + 20*s + bob, c.x - 46*s, c.y + 48*s + bob, hair, 7*s);
+    e.DrawLine(c.x + 25*s, c.y + 20*s + bob, c.x + 46*s, c.y + 48*s + bob, hair, 7*s);
     e.FillRect(c.x - 34*s, c.y + 13*s + bob, 68*s, 18*s, hair, 8);
     e.FillCircle(c.x, c.y - 20*s + bob, 29*s, Color{255, 213, 190, 255});
     e.FillCircle(c.x - 19*s, c.y - 36*s + bob, 17*s, hair);
     e.FillCircle(c.x + 14*s, c.y - 39*s + bob, 20*s, hair);
+    e.FillCircle(c.x - 27*s, c.y - 17*s + bob, 9*s, hair);
+    e.FillCircle(c.x + 27*s, c.y - 18*s + bob, 9*s, hair);
     e.FillRect(c.x - 25*s, c.y - 30*s + bob, 50*s, 13*s, hair, 6);
     e.FillCircle(c.x - 9*s, c.y - 17*s + bob, 3*s, Ink);
     e.FillCircle(c.x + 9*s, c.y - 17*s + bob, 3*s, Ink);
+    e.FillCircle(c.x - 10*s, c.y - 19*s + bob, 1.2f*s, White);
+    e.FillCircle(c.x + 8*s, c.y - 19*s + bob, 1.2f*s, White);
+    e.FillCircle(c.x - 31*s, c.y - 5*s + bob, 5*s, Color{255,145,151,190});
+    e.FillCircle(c.x + 31*s, c.y - 5*s + bob, 5*s, Color{255,145,151,190});
     e.DrawLine(c.x - 6*s, c.y - 3*s + bob, c.x + 6*s, c.y - 3*s + bob, Color{190, 91, 111, 255}, 2*s);
-    e.FillRect(c.x - 31*s, c.y + 51*s + bob, 24*s, 23*s, Color{27, 32, 54, 255}, 5);
-    e.FillRect(c.x + 7*s, c.y + 51*s + bob, 24*s, 23*s, Color{27, 32, 54, 255}, 5);
+    e.DrawLine(c.x - 15*s, c.y + 52*s + bob, c.x - 17*s + step*s, c.y + 80*s + bob, Color{27,32,54,255}, 10*s);
+    e.DrawLine(c.x + 15*s, c.y + 52*s + bob, c.x + 17*s - step*s, c.y + 80*s + bob, Color{27,32,54,255}, 10*s);
+    e.DrawLine(c.x + 31*s, c.y + 18*s + bob, c.x + 52*s, c.y - 2*s + bob, Color{226,225,244,255}, 5*s);
+    e.DrawLine(c.x + 52*s, c.y - 2*s + bob, c.x + 65*s, c.y - 18*s + bob, Gold, 4*s);
+    e.FillCircle(c.x + 65*s, c.y - 18*s + bob, 5*s, Cyan);
+    e.FillCircle(c.x, c.y + 12*s + bob, 5*s, Gold);
 }
 
 void GameScene::DrawTopBar(Engine& e) {
@@ -283,7 +315,17 @@ void GameScene::DrawLobby(Engine& e) {
     e.DrawText(L"THE GATE OF", 75, 160, 17, Cyan, true);
     e.DrawText(L"THE LAST REALM", 75, 190, 43, White, true);
     e.DrawText(L"Build your squad. Hold the line. Save the realm.", 78, 250, 17, Muted);
-    e.DrawText(L"10 waves  /  5th wave boss  /  endless challenge soon", 78, 285, 13, Muted);
+    e.DrawText(L"10 waves  /  5th wave boss  /  defend the crystal core", 78, 285, 13, Muted);
+    e.DrawText(L"CHOOSE YOUR BATTLEFIELD", 82, 320, 13, Cyan, true);
+    const wchar_t* mapNames[] = {L"EMERALD FOREST",L"FROST SHRINE",L"SUNSET RUINS"};
+    const Color mapColors[] = {{48,105,82,255},{82,130,165,255},{166,104,64,255}};
+    for(int i=0;i<3;++i){
+        const float x=80.0f+i*230.0f;
+        e.FillRect(x,345,210,62,mapIndex_==i?Purple:Panel2,10);
+        e.FillCircle(x+27,376,12,mapColors[i]);
+        e.DrawText(mapNames[i],x+48,367,12,White,true);
+        if(mapIndex_==i)e.DrawText(L"SELECTED",x+48,385,9,Gold,true);
+    }
     DrawHero(e, {930, 330}, 2.2f, 0, true);
     DrawHero(e, {1080, 365}, 1.45f, 1, true);
     DrawHero(e, {790, 390}, 1.25f, 2, true);
@@ -293,20 +335,31 @@ void GameScene::DrawLobby(Engine& e) {
     e.DrawText(L"SUMMON HERO", 420, 485, 20, White, true);
     e.FillRect(660, 460, 260, 74, Panel2, 13);
     e.DrawText(L"COLLECTION", 715, 485, 20, White, true);
-    e.DrawText(L"DEMO BUILD 0.2  |  All heroes are original placeholders", 82, 570, 12, Muted);
+    e.DrawText(L"DEMO BUILD 0.3  |  Choose a map and build your squad", 82, 570, 12, Muted);
 }
 
 void GameScene::DrawBattle(Engine& e) {
-    e.FillRect(24, 108, 1232, 510, Color{19, 34, 43, 255}, 18);
+    const Color ground = mapIndex_==0 ? Color{19,34,43,255} : (mapIndex_==1 ? Color{35,51,70,255} : Color{64,42,32,255});
+    const Color grass = mapIndex_==0 ? Color{45,80,67,110} : (mapIndex_==1 ? Color{133,184,211,95} : Color{180,126,69,100});
+    const Color roadEdge = mapIndex_==0 ? Color{76,67,61,255} : (mapIndex_==1 ? Color{110,132,151,255} : Color{103,68,48,255});
+    const Color roadFill = mapIndex_==0 ? Color{137,119,96,255} : (mapIndex_==1 ? Color{185,202,214,255} : Color{193,145,91,255});
+    e.FillRect(24, 108, 1232, 510, ground, 18);
     // Decorative grass tiles.
     for (int y = 125; y < 610; y += 42)
         for (int x = 40; x < 1240; x += 48)
-            e.FillRect(static_cast<float>(x), static_cast<float>(y), 2, 2, Color{45, 80, 67, 110});
+            e.FillRect(static_cast<float>(x), static_cast<float>(y), 2, 2, grass);
     // Winding enemy road.
     for (size_t i = 1; i < path_.size(); ++i) {
-        e.DrawLine(path_[i-1].x, path_[i-1].y, path_[i].x, path_[i].y, Color{76, 67, 61, 255}, 54);
-        e.DrawLine(path_[i-1].x, path_[i-1].y, path_[i].x, path_[i].y, Color{137, 119, 96, 255}, 43);
+        e.DrawLine(path_[i-1].x, path_[i-1].y, path_[i].x, path_[i].y, roadEdge, 54);
+        e.DrawLine(path_[i-1].x, path_[i-1].y, path_[i].x, path_[i].y, roadFill, 43);
         e.DrawLine(path_[i-1].x, path_[i-1].y, path_[i].x, path_[i].y, Color{167, 146, 117, 255}, 2);
+    }
+    if(mapIndex_==0){
+        for(int i=0;i<13;++i){float x=65.0f+(i*83)%1110;float y=145.0f+(i*137)%420;e.FillCircle(x,y,11+(i%3)*3,Color{28,75,56,255});e.FillCircle(x-3,y-4,5,Color{76,133,81,255});}
+    } else if(mapIndex_==1){
+        for(int i=0;i<11;++i){float x=70.0f+(i*97)%1090;float y=150.0f+(i*113)%410;e.FillCircle(x,y,13+(i%3)*3,Color{112,155,183,255});e.FillCircle(x-4,y-5,6,Color{188,219,234,255});}
+    } else {
+        for(int i=0;i<10;++i){float x=70.0f+(i*101)%1090;float y=150.0f+(i*127)%410;e.FillRect(x-9,y-20,18,40,Color{117,73,45,255},4);e.FillCircle(x,y-20,17,Color{201,128,63,255});}
     }
     e.FillCircle(path_.front().x, path_.front().y, 27, Color{207, 92, 93, 255});
     e.DrawText(L"SPAWN", path_.front().x - 26, path_.front().y - 48, 11, White, true);
@@ -333,6 +386,7 @@ void GameScene::DrawBattle(Engine& e) {
     for (const auto& enemy : enemies_) {
         const Vec2 p = PathPosition(enemy.progress);
         e.FillCircle(p.x, p.y, enemy.radius + 3, Color{10, 12, 20, 170});
+        if(enemy.boss){e.FillCircle(p.x,p.y,enemy.radius+10,Color{151,117,255,65});e.FillCircle(p.x,p.y,enemy.radius+5,Color{255,207,102,90});}
         e.FillCircle(p.x, p.y, enemy.radius, enemy.boss ? Purple : Color{220, 91, 111, 255});
         e.FillCircle(p.x - 5, p.y - 4, 3, White);
         e.FillCircle(p.x + 5, p.y - 4, 3, White);
