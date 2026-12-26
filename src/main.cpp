@@ -28,7 +28,7 @@ static std::mt19937 rng{std::random_device{}()};
 static int gold=500,wave=0,kills=0,selected=0,selectedTower=-1,lastSummon=-1,baseHp=20;
 static int waveMade=0,waveTotal=0,pity=0,nextEnemyId=1;
 static constexpr size_t MAX_TOWERS=100;
-static float spawnTimer=0,gameTime=0,revealTimer=0;
+static float spawnTimer=0,gameTime=0,revealTimer=0,autosaveTimer=0;
 static Screen screen=MENU;
 static bool waveActive=false;
 static const int W=1280,H=720;
@@ -41,11 +41,14 @@ static int AvailableCount(int id){return std::max(0,OwnedCount(id)-DeployedCount
 static bool Owns(int id){return OwnedCount(id)>0;}
 static void Save(){
  std::ofstream f("save.dat");if(!f)return;
- f<<"ATD2 4\n"<<gold<<" "<<wave<<" "<<kills<<" "<<baseHp<<" "<<pity<<"\n";
+ f<<"ATD2 5\n"<<gold<<" "<<wave<<" "<<kills<<" "<<baseHp<<" "<<pity<<"\n";
  f<<collection.size()<<"\n";
  for(int n:collection)f<<n<<" ";f<<"\n";
  f<<towers.size()<<"\n";
  for(const Tower&t:towers)f<<t.p.x<<" "<<t.p.y<<" "<<t.unit<<" "<<t.level<<"\n";
+ f<<waveActive<<" "<<waveMade<<" "<<waveTotal<<" "<<spawnTimer<<"\n";
+ f<<enemies.size()<<"\n";
+ for(const Enemy&e:enemies)f<<e.p.x<<" "<<e.p.y<<" "<<e.hp<<" "<<e.maxHp<<" "<<e.speed<<" "<<e.reward<<" "<<e.boss<<" "<<e.waypoint<<" "<<e.id<<"\n";
 }
 static void Load(){
  std::ifstream f("save.dat");if(!f){collection={0};return;}
@@ -56,7 +59,19 @@ static void Load(){
   for(size_t i=0;i<count;i++){int n;f>>n;if(n>=0&&n<6)collection.push_back(n);}
   size_t towerCount=0;f>>towerCount;towerCount=std::min<size_t>(towerCount,100);
   for(size_t i=0;i<towerCount;i++){float x,y;int id,level;f>>x>>y>>id>>level;
-   if(f&&id>=0&&id<6&&level>=1&&level<=5&&x>30&&x<990&&y>60&&y<650)towers.push_back({{x,y},id,level,0});
+   if(f&&std::isfinite(x)&&std::isfinite(y)&&id>=0&&id<6&&level>=1&&level<=5&&x>30&&x<990&&y>60&&y<650)towers.push_back({{x,y},id,level,0});
+  }
+  if(version>=5&&f){
+   int active=0;f>>active>>waveMade>>waveTotal>>spawnTimer;
+   size_t enemyCount=0;f>>enemyCount;enemyCount=std::min<size_t>(enemyCount,500);
+   for(size_t i=0;i<enemyCount&&f;i++){
+    Enemy e{};int boss=0;
+    f>>e.p.x>>e.p.y>>e.hp>>e.maxHp>>e.speed>>e.reward>>boss>>e.waypoint>>e.id;
+    if(f&&std::isfinite(e.p.x)&&std::isfinite(e.p.y)&&std::isfinite(e.hp)&&std::isfinite(e.maxHp)&&std::isfinite(e.speed)&&e.hp>0&&e.maxHp>0&&e.hp<=e.maxHp&&e.speed>0&&e.speed<500&&e.p.x>=-100&&e.p.x<=1200&&e.p.y>=0&&e.p.y<=720&&e.waypoint>=1&&e.waypoint<=7&&e.id>0){e.boss=(boss!=0);enemies.push_back(e);nextEnemyId=std::max(nextEnemyId,e.id+1);}
+   }
+   waveMade=std::clamp(waveMade,0,500);waveTotal=std::clamp(waveTotal,0,500);spawnTimer=std::clamp(spawnTimer,0.f,10.f);
+   waveActive=(active!=0)&&waveMade<=waveTotal&&(waveTotal>0);
+   if(waveActive&&waveMade>=waveTotal&&enemies.empty())waveActive=false;
   }
  }else if(magic=="ATD2"){
   f>>gold>>wave>>kills>>baseHp;int n;while(f>>n)if(n>=0&&n<6&&collection.size()<500)collection.push_back(n);
@@ -159,10 +174,11 @@ static void DrawTower(const Tower&t,bool selectedTowerFlag=false){
 }
 static void StartWave(){
  if(waveActive||!enemies.empty()||baseHp<=0)return;
- wave++;waveActive=true;waveMade=0;waveTotal=std::min(8+wave*2,36);spawnTimer=0;
+ wave++;waveActive=true;waveMade=0;waveTotal=std::min(8+wave*2,36);spawnTimer=0;Save();
 }
 static void Update(float dt){
  gameTime+=dt;if(revealTimer>0)revealTimer-=dt;if(screen!=PLAY)return;
+ autosaveTimer+=dt;if(autosaveTimer>=2.f){autosaveTimer=0;Save();}
  if(baseHp<=0){if(IsKeyPressed(KEY_R)||Click({515,385,250,52})){baseHp=20;waveActive=false;waveMade=waveTotal=0;enemies.clear();shots.clear();Save();}return;}
  if(IsKeyPressed(KEY_SPACE))StartWave();
  if(IsKeyPressed(KEY_ONE))selected=0;if(IsKeyPressed(KEY_TWO))selected=1;if(IsKeyPressed(KEY_THREE))selected=2;
@@ -202,7 +218,7 @@ static void Update(float dt){
    bool boss=(wave%5==0&&waveMade==waveTotal-1);
    float hp=(boss?650:65)+wave*(boss?85:12);
    enemies.push_back({route[0],hp,hp,boss?38.f:48.f,boss?180:18,boss,1,nextEnemyId++});
-   waveMade++;spawnTimer=boss?2.f:.72f;
+   waveMade++;spawnTimer=boss?2.f:.72f;Save();
   }
  }
  for(auto&e:enemies){
