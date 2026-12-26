@@ -39,6 +39,7 @@ private:
     };
 
     enum class Screen { Lobby, Battle, Summon, Collection, Result };
+    void BuildMap();
     void StartWave();
     void SpawnEnemy();
     void UpdateBattle(float dt);
@@ -65,6 +66,7 @@ private:
     float spawnTimer_{0.0f};
     float waveBanner_{0.0f};
     int wave_{0};
+    int mapIndex_{0};
     int toSpawn_{0};
     int spawned_{0};
     int gold_{500};
